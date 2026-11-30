@@ -1235,6 +1235,126 @@ def test_rolemeta_legacy_json_defaults_name_color():
     assert restored.role_metadata["r1"].color == ""
 
 
+def _meta_with_roles(role_metadata: dict[str, RoleMeta]) -> DiscordMetadata:
+    return DiscordMetadata(
+        guild_id="g",
+        fetched_at="t",
+        server_default_permissions=0,
+        role_permissions={},
+        channel_metadata={},
+        role_metadata=role_metadata,
+    )
+
+
+def _raw_with_role_entries(entries: dict[str, dict[str, object]]) -> dict[str, object]:
+    return {
+        "guild_id": "g",
+        "fetched_at": "t",
+        "server_default_permissions": 0,
+        "role_permissions": {},
+        "channel_metadata": {},
+        "role_metadata": entries,
+    }
+
+
+def test_gradient_colours_survive_a_save_and_load(tmp_path: Path) -> None:
+    """SC-1.5 (#1247)."""
+    role = RoleMeta(
+        name="Mod", color="#112233", secondary_color="#445566", tertiary_color="#778899"
+    )
+    save_discord_metadata(_meta_with_roles({"r1": role}), tmp_path)
+    loaded = load_discord_metadata(tmp_path)
+    assert loaded is not None
+    restored = loaded.role_metadata["r1"]
+    assert (restored.color, restored.secondary_color, restored.tertiary_color) == (
+        "#112233",
+        "#445566",
+        "#778899",
+    )
+
+
+def test_a_metadata_file_from_3_9_2_loads_flat() -> None:
+    """SC-1.6 (#1247): no gradient keys means both fields are empty; other fields are kept."""
+    legacy = {
+        "hoist": True,
+        "position": 4,
+        "icon_hash": "abc",
+        "unicode_emoji": "",
+        "name": "Mod",
+        "color": "#112233",
+    }
+    restored = _dict_to_meta(_raw_with_role_entries({"r1": legacy})).role_metadata["r1"]
+    assert (restored.secondary_color, restored.tertiary_color) == ("", "")
+    assert (restored.hoist, restored.position, restored.icon_hash) == (True, 4, "abc")
+    assert (restored.name, restored.color) == ("Mod", "#112233")
+
+
+@pytest.mark.parametrize(
+    ("secondary", "tertiary"),
+    [
+        pytest.param(123, "", id="secondary-int"),
+        pytest.param("445566", "", id="secondary-no-hash"),
+        pytest.param("#44556", "", id="secondary-five-digits"),
+        pytest.param("#gg5566", "", id="secondary-not-hex"),
+        pytest.param("#445566", [], id="tertiary-list"),
+        pytest.param("#445566", "#77889", id="tertiary-five-digits"),
+        pytest.param("", "#778899", id="tertiary-without-secondary"),
+    ],
+)
+def test_bad_saved_gradient_values_empty_the_whole_style(
+    secondary: object, tertiary: object
+) -> None:
+    """SC-1.7 (#1247): one bad value empties both fields; the file and other roles still load."""
+    good = {"name": "Good", "color": "#112233", "secondary_color": "#445566"}
+    bad = {
+        "name": "Bad",
+        "color": "#112233",
+        "secondary_color": secondary,
+        "tertiary_color": tertiary,
+    }
+    restored = _dict_to_meta(_raw_with_role_entries({"r1": bad, "r2": good}))
+    broken = restored.role_metadata["r1"]
+    assert (broken.secondary_color, broken.tertiary_color) == ("", "")
+    assert broken.color == "#112233"
+    assert restored.role_metadata["r2"].secondary_color == "#445566"
+
+
+def test_saved_gradient_colours_are_lower_cased() -> None:
+    entry = {"name": "Mod", "secondary_color": "#AABBCC", "tertiary_color": "#DDEEFF"}
+    restored = _dict_to_meta(_raw_with_role_entries({"r1": entry})).role_metadata["r1"]
+    assert (restored.secondary_color, restored.tertiary_color) == ("#aabbcc", "#ddeeff")
+
+
+async def test_role_metadata_carries_the_gradient_colours() -> None:
+    """SC-1.8 (#1247): the fetch builds lower-case six-digit hex, and "" for a flat role."""
+    gradient = {
+        **_role("777000000000000002", "Gradient"),
+        "color": 0x112233,
+        "colors": {"primary_color": 0x112233, "secondary_color": 0x445566, "tertiary_color": None},
+    }
+    holographic = {
+        **_role("777000000000000003", "Holo"),
+        "color": 11127295,
+        "colors": {
+            "primary_color": 11127295,
+            "secondary_color": 16759788,
+            "tertiary_color": 16761760,
+        },
+    }
+    flat = {**_role("777000000000000004", "Flat"), "color": 0x112233}
+    meta = await _fetch_one_channel(
+        [], roles=[_role(_GUILD_ID, "@everyone"), gradient, holographic, flat]
+    )
+
+    def colours(role_id: str) -> tuple[str, str, str]:
+        role = meta.role_metadata[role_id]
+        return (role.color, role.secondary_color, role.tertiary_color)
+
+    assert colours("777000000000000002") == ("#112233", "#445566", "")
+    assert colours("777000000000000003") == ("#a9c9ff", "#ffbbec", "#ffc3a0")
+    assert colours("777000000000000004") == ("#112233", "", "")
+
+
 def test_save_metadata_overwrites_existing_file_on_windows(
     windows_filesystem: None, tmp_path: Path
 ) -> None:

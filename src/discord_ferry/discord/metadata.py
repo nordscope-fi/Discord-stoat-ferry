@@ -59,6 +59,10 @@ class RoleMeta:
     unicode_emoji: str = ""
     name: str = ""
     color: str = ""  # hex "#rrggbb", or "" for no color
+    # The extra colours of a gradient or holographic role (#1247), lower-case "#rrggbb" or "".
+    # One style: both empty, or a secondary colour with an optional tertiary one.
+    secondary_color: str = ""
+    tertiary_color: str = ""
 
 
 @dataclass
@@ -536,6 +540,8 @@ def _meta_to_dict(meta: DiscordMetadata) -> dict[str, Any]:
                 "unicode_emoji": v.unicode_emoji,
                 "name": v.name,
                 "color": v.color,
+                "secondary_color": v.secondary_color,
+                "tertiary_color": v.tertiary_color,
             }
             for k, v in meta.role_metadata.items()
         },
@@ -597,6 +603,41 @@ def _known_bits(value: Any) -> Any:
     return value
 
 
+_HEX_COLOUR = re.compile(r"#[0-9a-f]{6}", re.IGNORECASE)
+
+
+def _load_gradient_colours(secondary: object, tertiary: object) -> tuple[str, str]:
+    """The saved extra colours of a role, validated as ONE style (#1247).
+
+    Both ``""`` when either value is not ``#`` plus six hex digits (a hand-edited file), or
+    when a tertiary colour has no secondary one. A file saved by 3.9.2 or earlier has neither
+    key, so it loads flat. Valid values are returned lower-case.
+    """
+    if not (isinstance(secondary, str) and _HEX_COLOUR.fullmatch(secondary)):
+        return "", ""
+    if tertiary == "":
+        return secondary.lower(), ""
+    if isinstance(tertiary, str) and _HEX_COLOUR.fullmatch(tertiary):
+        return secondary.lower(), tertiary.lower()
+    return "", ""
+
+
+def _dict_to_role_meta(v: dict[str, Any]) -> RoleMeta:
+    secondary, tertiary = _load_gradient_colours(
+        v.get("secondary_color", ""), v.get("tertiary_color", "")
+    )
+    return RoleMeta(
+        hoist=v.get("hoist", False),
+        position=v.get("position", 0),
+        icon_hash=v.get("icon_hash", ""),
+        unicode_emoji=v.get("unicode_emoji", ""),
+        name=v.get("name", ""),
+        color=v.get("color", ""),
+        secondary_color=secondary,
+        tertiary_color=tertiary,
+    )
+
+
 def _dict_to_meta(data: dict[str, Any]) -> DiscordMetadata:
     return DiscordMetadata(
         guild_id=data["guild_id"],
@@ -611,17 +652,7 @@ def _dict_to_meta(data: dict[str, Any]) -> DiscordMetadata:
         },
         user_override_channels=data.get("user_override_channels", []),
         banner_hash=data.get("banner_hash", ""),
-        role_metadata={
-            k: RoleMeta(
-                hoist=v.get("hoist", False),
-                position=v.get("position", 0),
-                icon_hash=v.get("icon_hash", ""),
-                unicode_emoji=v.get("unicode_emoji", ""),
-                name=v.get("name", ""),
-                color=v.get("color", ""),
-            )
-            for k, v in data.get("role_metadata", {}).items()
-        },
+        role_metadata={k: _dict_to_role_meta(v) for k, v in data.get("role_metadata", {}).items()},
         category_positions=data.get("category_positions", {}),
         guild_description=data.get("guild_description", ""),
         guild_nsfw=data.get("guild_nsfw", False),
