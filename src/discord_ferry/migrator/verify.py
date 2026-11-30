@@ -401,6 +401,10 @@ UNREPAIRED_WARNING_TYPES = frozenset(
         "role_attributes_failed",
         "role_icon_download_failed",
         "role_icon_upload_failed",
+        # role_gradient_refused is deliberately ABSENT, like emoji_in_split_tail: Stoat refused
+        # the gradient but the role's flat colour WAS applied, so the role is coloured and
+        # nothing is left failing (#1247). A flat edit that also fails is role_colour_failed,
+        # which is listed above.
         # ADR-036 case 1: repair tried to restore slowmode or the voice user limit
         # and the edit failed, leaving the recreated channel incomplete (#1062).
         "channel_attributes_failed",

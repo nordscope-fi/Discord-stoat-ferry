@@ -10814,6 +10814,23 @@ async def test_repair_restores_colour_and_hoist_when_metadata_present(tmp_path: 
 
 
 @pytest.mark.usefixtures("repair_permission_unit_boundary")
+async def test_repair_sets_the_same_gradient_as_a_migration(tmp_path: Path) -> None:
+    """SC-6.7 (#1247): repair sends the colour a migration sends for the same RoleMeta."""
+    from discord_ferry.discord.metadata import RoleMeta
+
+    edits: list[dict[str, object]] = []
+    state, _, _ = await _repair_recreating_role(
+        tmp_path,
+        role_meta=RoleMeta(color="#112233", secondary_color="#445566", name="moderator"),
+        capture_edits=edits,
+    )
+    assert [e["colour"] for e in edits if "colour" in e] == [
+        "linear-gradient(90deg, #112233, #445566)"
+    ]
+    assert state.role_colour_outcomes == {D_ROLE: "gradient"}
+
+
+@pytest.mark.usefixtures("repair_permission_unit_boundary")
 async def test_repair_restores_icon_when_metadata_has_hash(tmp_path: Path) -> None:
     """A RoleMeta with an icon_hash drives a re-download, an Autumn upload, and an icon edit."""
     from discord_ferry.discord.metadata import RoleMeta
