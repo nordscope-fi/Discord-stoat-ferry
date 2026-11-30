@@ -30,6 +30,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).
 
+## [3.9.1] - 2026-11-30
+
+### Fixed
+
+- The `--skip-avatars` help, the GUI "Skip author pictures" label, their guide rows and the author-picture warnings now say messages show no author picture. Before, they said "no picture", but Stoat then shows the picture of the account running the migration (#1745).
+- A hand-edited `state.json` with a list or a dict as an author picture reason no longer crashes the picture counts in the report, or the author-pictures phase on a resumed run. The counts skip that author, and a resumed run looks the author up again (#1744).
+
 ## [3.9.0] - 2026-11-28
 
 ### Added
