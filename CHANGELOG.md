@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - Claude Code's project git check now runs the shared destructive-git guard. The old inline check read an environment variable Claude Code never sets, so it blocked nothing; the machine-wide guard was the only layer that caught these commands. The local settings change ships as an installer (#1129).
+- The feedback service now counts every IPv6 address in one /64 network as a single source for its challenge and report quotas, so a client holding a whole /64 can no longer dodge the per-source limits. IPv4 sources are still counted per address. Stored source hashes from before this change no longer match, so each IPv6 source starts with a fresh quota once (#1200).
 
 ### Changed
 

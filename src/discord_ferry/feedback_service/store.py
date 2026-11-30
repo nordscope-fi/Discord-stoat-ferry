@@ -647,7 +647,11 @@ class FeedbackStore:
             return cursor.rowcount == 1
 
     def source_digest(self, source: str) -> str:
-        """Normalize and hash one network source with the service-only key."""
+        """Normalize and hash one network source with the service-only key.
+
+        IPv4 stays per address, an IPv4-mapped IPv6 address counts as its IPv4
+        address, and any other IPv6 address counts as its /64 network.
+        """
 
         if self._source_hash_key is None:
             raise RuntimeError("source hashing is not configured")
@@ -657,6 +661,9 @@ class FeedbackStore:
             raise ValueError("network source must be an IP address") from exc
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
             normalized = address.ipv4_mapped.compressed
+        elif isinstance(address, ipaddress.IPv6Address):
+            # One client can hold a whole /64, so the network is the quota unit.
+            normalized = ipaddress.ip_network((address, 64), strict=False).compressed
         else:
             normalized = address.compressed
         return hmac.new(
