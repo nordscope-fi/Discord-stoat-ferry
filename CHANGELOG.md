@@ -30,6 +30,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).
 
+## [3.10.0] - 2026-11-30
+
+### Added
+
+- A Discord role that uses a gradient or the holographic colour now keeps that look on Stoat. With a Discord token, Ferry reads each role's extra colours, saves them with the Discord metadata, and sets the role's colour to a left-to-right CSS gradient of the same colours. If Stoat refuses the gradient, Ferry sets the role's flat colour instead and adds a `role_gradient_refused` warning that names the role. The migration report counts both outcomes in a "Role Colours" section, and `migration_report.json` gains a `role_colours` key. Without a Discord token, or for a flat colour, the request is the same as before. An `--incremental` run over a migration made by 3.9.2 or earlier, and a repair of a role that still exists, do not add a gradient to roles that already exist. `discord_metadata.json` gains `secondary_color` and `tertiary_color` per role. `state.json` gains `role_colour_outcomes`. Older files still load (#1247).
+
+### Changed
+
+- A final 4xx answer from Stoat now raises `StoatRefusedError`, a kind of `MigrationError` with the same message text and the status attached. An error body that is not valid UTF-8 no longer escapes as a raw decoding error on that path (#1247).
+
 ## [3.9.2] - 2026-11-30
 
 ### Fixed
