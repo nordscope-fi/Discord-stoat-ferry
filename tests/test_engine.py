@@ -6786,6 +6786,24 @@ async def test_incremental_carries_forum_key_forums(tmp_path: Path) -> None:
     assert state.forum_key_forums["forum-Ideas"] is not prior.forum_key_forums["forum-Ideas"]
 
 
+@pytest.mark.usefixtures("migration_preflight_unit_boundary")
+async def test_incremental_carries_role_colour_outcomes(tmp_path: Path) -> None:
+    """SC-I3 (#1247): a finalized role is not edited again, so its outcome has to survive."""
+    from discord_ferry.state import save_state
+
+    prior = MigrationState(
+        role_map={"1": "01J5T000000000000000000003"},
+        roles_finalized={"1"},
+        role_colour_outcomes={"1": "gradient"},
+    )
+    save_state(prior, tmp_path)
+
+    config = _make_config(tmp_path, incremental=True)
+    state = await run_migration(config, lambda _e: None, phase_overrides=_NOOP_OVERRIDES)
+
+    assert state.role_colour_outcomes == {"1": "gradient"}
+
+
 # ---------------------------------------------------------------------------
 # Predicate 2: nothing dropped by the carry-over (#288, SC-5.6 to SC-5.11)
 # ---------------------------------------------------------------------------

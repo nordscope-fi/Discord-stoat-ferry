@@ -1571,6 +1571,9 @@ _KNOWN_STATE_FIELDS = frozenset(
         "author_avatar_reasons",
         # Structural: one of ten fixed codes, and a hand-edited value loads as "" (#1249).
         "join_notice_outcome",
+        # Structural: Discord role ids mapped to one of two fixed codes, and any other value
+        # is dropped on load (#1247).
+        "role_colour_outcomes",
         "upload_cache",
         "author_names",
         "pending_pins",
@@ -2321,3 +2324,38 @@ def test_every_join_notice_code_has_fixed_wording() -> None:
     assert all(s and s.endswith(".") for s in sentences)
     assert len(set(sentences)) == len(sentences)
     assert not any(chr(0x2014) in s for s in sentences)
+
+
+def test_role_colour_outcomes_round_trip(tmp_path: Path) -> None:
+    """SC-3.1 (#1247)."""
+    outcomes = {"1": "gradient", "2": "gradient_refused"}
+    save_state(MigrationState(role_colour_outcomes=outcomes), tmp_path)
+    assert load_state(tmp_path).role_colour_outcomes == outcomes
+
+
+def test_role_colour_outcomes_default_empty_for_an_older_state_file(tmp_path: Path) -> None:
+    save_state(MigrationState(), tmp_path)
+    raw = json.loads((tmp_path / "state.json").read_text())
+    del raw["role_colour_outcomes"]
+    (tmp_path / "state.json").write_text(json.dumps(raw))
+    assert load_state(tmp_path).role_colour_outcomes == {}
+
+
+def test_a_hand_edited_role_colour_outcome_is_dropped(tmp_path: Path) -> None:
+    """SC-3.2 (#1247): only the two fixed codes survive a load."""
+    save_state(MigrationState(), tmp_path)
+    raw = json.loads((tmp_path / "state.json").read_text())
+    raw["role_colour_outcomes"] = {"1": "gradient", "2": ["x"], "3": "other", "4": None}
+    (tmp_path / "state.json").write_text(json.dumps(raw))
+    assert load_state(tmp_path).role_colour_outcomes == {"1": "gradient"}
+
+
+@pytest.mark.parametrize("bad", [["gradient"], "gradient", 5, None])
+def test_a_role_colour_outcomes_value_that_is_not_a_map_loads_empty(
+    tmp_path: Path, bad: object
+) -> None:
+    save_state(MigrationState(), tmp_path)
+    raw = json.loads((tmp_path / "state.json").read_text())
+    raw["role_colour_outcomes"] = bad
+    (tmp_path / "state.json").write_text(json.dumps(raw))
+    assert load_state(tmp_path).role_colour_outcomes == {}

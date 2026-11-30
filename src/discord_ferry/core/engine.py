@@ -651,6 +651,9 @@ async def run_migration(
             # C1: carry finalized-roles so incremental skips re-editing (load_state seeds `prior`
             # for old-ferry states). Without this every incremental run re-PATCHes all roles.
             state.roles_finalized = set(prior.roles_finalized)
+            # Beside roles_finalized: a finalized role is skipped, so nothing sends its gradient
+            # again and nothing re-records the outcome. Dropping this would erase it (#1247).
+            state.role_colour_outcomes = dict(prior.role_colour_outcomes)
             state.category_map = dict(prior.category_map)
             state.emoji_map = dict(prior.emoji_map)
             # A repair resume record, carried BESIDE emoji_map for the same reason:
@@ -708,6 +711,9 @@ async def run_migration(
             #     skips creation, so nothing re-records its name; omitting these
             #     makes ferry check report ok for a renamed channel),
             #     created_emoji_names (same reason, for emoji),
+            #     role_colour_outcomes (beside roles_finalized: a finalized role is not edited
+            #     again, so its gradient outcome is written once and must outlive the run,
+            #     #1247),
             #     category_names, channel_categories, message_map,
             #     upload_cache, author_names, stoat_server_id, autumn_url,
             #     invite_code / invite_url, channel_message_offsets,
