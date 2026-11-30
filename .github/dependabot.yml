@@ -16,3 +16,8 @@ updates:
     directory: "/services/feedback"
     schedule:
       interval: "weekly"
+    # Stay on the Python line CI tests (3.11 to 3.14). Python 3.15 failed to build cffi 2.0.0
+    # in this image (#1672). Remove this hold once ci.yml adds 3.15.
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
