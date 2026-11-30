@@ -234,7 +234,7 @@ def test_skip_avatars_help_says_pictures_are_skipped(runner: CliRunner) -> None:
     """SC-4.4: the flag no longer promises on-demand uploads."""
     result = runner.invoke(main, ["migrate", "--help"])
     text = " ".join(result.output.split())
-    assert "Skip author pictures; migrated messages show no picture" in text
+    assert "Skip author pictures; migrated messages show no author picture" in text
     assert "on demand" not in text
     assert "pre-flight" not in text
 

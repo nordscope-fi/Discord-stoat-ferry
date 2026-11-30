@@ -522,7 +522,7 @@ picture host (`state.author_avatar_links`) or a reason code (`state.author_avata
 export link is used when it is on `cdn.discordapp.com` or `media.discordapp.net`; otherwise, with
 a Discord token, one `GET /users/{id}` gives the picture hash. Nothing is uploaded to Autumn,
 because Stoat refuses an unattached file and deletes it after one hour. The MESSAGES phase only
-reads the saved link. Skippable via the `skip_avatars` config flag, which then means no pictures.
+reads the saved link. Skippable via the `skip_avatars` config flag, which then means no author pictures.
 
 **MESSAGES** (Phase 8): The largest phase. In v2.0.0 this phase uses a **parallel channel
 architecture**:
