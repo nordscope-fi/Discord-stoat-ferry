@@ -74,7 +74,7 @@ Below these, three labelled groups hold the tuning settings:
 |--------|---------|-------------|
 | Reaction mode | Text | **Text** appends a reaction summary to each message (fast). **Native** adds per-emoji reactions via the API (slow, Stoat caps 20 per message). **Skip** drops reactions. |
 | Min thread messages | 0 | Exclude threads with fewer messages than this (0 = include all). Useful for servers with hundreds of low-activity threads. |
-| Skip author pictures | Off | Do not look up author pictures; migrated messages show no picture. |
+| Skip author pictures | Off | Do not look up author pictures; migrated messages show no author picture. |
 
 **Safety**
 

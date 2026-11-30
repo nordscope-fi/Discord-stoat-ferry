@@ -621,7 +621,7 @@ _common_options = [
         "--skip-avatars",
         is_flag=True,
         default=False,
-        help="Skip author pictures; migrated messages show no picture",
+        help="Skip author pictures; migrated messages show no author picture",
     ),
     click.option(
         "--validate-after",

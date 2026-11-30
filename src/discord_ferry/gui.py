@@ -1040,7 +1040,7 @@ def setup_page() -> None:
                         precision=0,
                     ).classes("w-48")
                     skip_avatars_cb = ui.checkbox(
-                        "Skip author pictures (migrated messages show no picture)",
+                        "Skip author pictures (migrated messages show no author picture)",
                         value=adv_stored["skip_avatars"],
                     )
 

@@ -65,20 +65,24 @@ _SAVE_INTERVAL_SECONDS = 5.0
 #: What the report says about each reason. ``{count}`` is the number of authors. Fixed text
 #: only: nothing from Discord, the export or an exception is ever added to it.
 _WARNING_TEXT: dict[str, str] = {
-    "no_picture": "{count} author(s) have no Discord picture, so their messages show no picture.",
+    "no_picture": (
+        "{count} author(s) have no Discord picture, so their messages show no author picture."
+    ),
     "no_discord_token": (
-        "Author pictures need a Discord token. {count} author(s) will show no picture on their "
-        "messages."
+        "Author pictures need a Discord token. {count} author(s) will show no author picture "
+        "on their messages."
     ),
     "lookup_failed": (
-        "Discord did not give a picture for {count} author(s), so their messages show no picture."
+        "Discord did not give a picture for {count} author(s), so their messages show no "
+        "author picture."
     ),
     "token_rejected": (
         "Discord rejected the Discord token during picture lookups, so {count} author(s) show "
-        "no picture."
+        "no author picture."
     ),
     "lookup_not_allowed": (
-        "This Discord token cannot look up other users, so {count} author(s) show no picture."
+        "This Discord token cannot look up other users, so {count} author(s) show no author "
+        "picture."
     ),
     "export_link_unusable": (
         "{count} author picture link(s) in the export are not on Discord's picture servers and "

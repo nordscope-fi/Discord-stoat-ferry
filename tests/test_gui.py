@@ -1421,7 +1421,7 @@ async def test_gui_skip_checkbox_says_pictures_are_skipped(
     await user.open("/")
     await user.should_see("Advanced Options")
     labels = [box.text for box in user.find(kind=ui.checkbox).elements]
-    assert "Skip author pictures (migrated messages show no picture)" in labels
+    assert "Skip author pictures (migrated messages show no author picture)" in labels
     assert not [label for label in labels if "on demand" in label or "pre-flight" in label]
 
 
