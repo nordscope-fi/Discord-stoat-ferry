@@ -31,6 +31,18 @@ if TYPE_CHECKING:
 _JOIN_NOTICE_UNDECIDED = "No join channel decision was recorded for this migration."
 
 
+def _role_colour_counts(state: MigrationState) -> dict[str, int]:
+    """Roles given a gradient and roles that fell back to the flat colour (#1247).
+
+    Only the two fixed codes are counted, so no other value can become a key.
+    """
+    counts = {"gradient": 0, "gradient_refused": 0}
+    for outcome in state.role_colour_outcomes.values():
+        if outcome in counts:
+            counts[outcome] += 1
+    return counts
+
+
 def _clamp01(value: float) -> float:
     """Clamp a ratio into [0.0, 1.0].
 
@@ -228,6 +240,10 @@ def generate_report(
     report["join_notice"] = (
         state.join_notice_outcome if state.join_notice_outcome in JOIN_NOTICE_WORDING else ""
     )
+    # Two integers keyed by fixed codes, present only when a role had a gradient (#1247).
+    role_colours = _role_colour_counts(state)
+    if any(role_colours.values()):
+        report["role_colours"] = role_colours
 
     _write_report(config.output_dir, report, config.token_store)
 
@@ -464,6 +480,15 @@ def generate_markdown_report(
 
     lines.append("## Join Notice Channel\n")
     lines.append(f"{JOIN_NOTICE_WORDING.get(state.join_notice_outcome, _JOIN_NOTICE_UNDECIDED)}\n")
+
+    role_colours = _role_colour_counts(state)
+    if any(role_colours.values()):
+        lines.append("## Role Colours\n")
+        lines.append("| Outcome | Roles |")
+        lines.append("|---------|-------|")
+        lines.append(f"| Given a gradient | {role_colours['gradient']} |")
+        lines.append(f"| Fell back to the flat colour | {role_colours['gradient_refused']} |")
+        lines.append("")
 
     if state.invite_code:
         lines.append("\n## Invite\n")
