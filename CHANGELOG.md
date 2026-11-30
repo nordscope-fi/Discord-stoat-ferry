@@ -10,13 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - Claude Code's project git check now runs the shared destructive-git guard. The old inline check read an environment variable Claude Code never sets, so it blocked nothing; the machine-wide guard was the only layer that caught these commands. The local settings change ships as an installer (#1129).
 - The feedback service now counts every IPv6 address in one /64 network as a single source for its challenge and report quotas, so a client holding a whole /64 can no longer dodge the per-source limits. IPv4 sources are still counted per address. Stored source hashes from before this change no longer match, so each IPv6 source starts with a fresh quota once (#1200).
+- The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).
 
 ### Changed
 
 - Update the feedback service container to Python 3.14.10 and match its image assertion (#1781).
 - Keep the feedback service's container on Python 3.14 patch updates until the test matrix covers 3.15, because `cffi` 2.0.0 does not build on the 3.15 image (#1672).
 - The plan review gate now rejects a route whose accepted review differs in any field from the recorded first attempt, so an edited summary or a dropped finding can no longer pass while the ledger digest still matches (#989).
-- The Codex reviewer now starts in an empty temporary folder, so the project folder is not its default context. Absolute paths stay readable under its read-only sandbox (#994).
+- The Codex reviewer in the two-provider review now starts in an empty temporary folder, so the project folder is not its default context; its prompt already carries every file it reviews. Absolute paths stay readable under its read-only sandbox. Design critiques still run Codex from the project folder, because they read the files the design names (#994).
 - Saving a design file no longer closes the brainstorm evidence gate unless the recommendation evidence is complete, so a design saved with no evidence can no longer switch the gate off (#992).
 - Full-route code reviews now use Codex (`gpt-5.6-sol`) and Qwen 4 Max (`qwen4-max`) as their two outside reviewers, because the Vibe reviewer model stops being reachable on 2026-12-01. When a build runs on Codex, Claude Sonnet takes the Codex slot so no tool reviews its own work. The Codex reviewer proves its model from Codex's own session record, and plan reviews also move to `qwen4-max` (#1775).
 - Run the test suite in parallel by default, which cuts a full local run from about 18 minutes to a few; pass `-n 0` for a serial run (#1454).
@@ -36,10 +37,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - Note in the reference permission tables that a migration by an account that is not the server owner needs `MentionEveryone` for `@everyone` and `@online`, and `MentionRoles` for role mentions (#1626).
 - Update NiceGUI from 4.0.0 to 4.1.0, which keeps the tab storage of connected browser tabs when old tab storage is pruned, stops rewriting storage files on every load, and reloads the page instead of showing "Connection lost" forever after an expired session.
 - Refresh the user guides and reference pages against the code: the resume and validate steps, `--validate-after` (it verifies every entity by id), forum post support since 3.6.4, the GUI tool pages and completion buttons, quoted error and note text, the CLI command count, release asset names, and stale numbers, paths and fields in the architecture and Stoat API notes.
-
-### Fixed
-
-- The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).
 
 ## [3.10.1] - 2026-11-30
 

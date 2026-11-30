@@ -273,11 +273,12 @@ function runCodex(args, payload) {
       reviewPrompt(args),
     ];
     // Read only the output file. Child diagnostics and reasoning never reach this process's output.
+    // Runs from the caller's directory on purpose: design critique and the Bounded ship review
+    // read the files the payload names (ADR-048). The ensemble slot runs in the empty directory.
     execFileSync(codex, cliArgs, {
       input: payload,
       encoding: 'utf8',
       timeout: 600000,
-      cwd: temporaryDirectory,
       stdio: ['pipe', 'ignore', 'ignore'],
     });
     const raw = readFileSync(lastMessageFile, 'utf8').trim();

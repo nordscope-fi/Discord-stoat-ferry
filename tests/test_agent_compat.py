@@ -6866,8 +6866,10 @@ def test_codex_review_runs_the_absolute_codex_not_a_planted_one(
 
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is required")
-def test_design_mode_codex_starts_in_an_empty_temporary_directory(tmp_path: Path) -> None:
-    """The legacy design-mode child must not start in the caller's checkout (#994)."""
+def test_direct_codex_review_starts_in_the_caller_directory(tmp_path: Path) -> None:
+    """Design critique and the Bounded ship review run Codex from the repository root so it can
+    read the files the design or diff names (ADR-048). Only the ensemble slot, whose prompt
+    carries every file, starts in an empty temporary directory (#994)."""
     layouts = _poisoned_layouts(tmp_path, "codex")
     cwd_log = tmp_path / "cwd.log"
     _recorder(
@@ -6876,10 +6878,7 @@ def test_design_mode_codex_starts_in_an_empty_temporary_directory(tmp_path: Path
     _, path_value = layouts["relative"]
     result = _run_codex_review(tmp_path, path_value)
     assert result.returncode == 0, result.stderr
-    child_cwd = Path(cwd_log.read_text().strip()).resolve()
-    assert child_cwd != (tmp_path / "work").resolve()
-    assert child_cwd.parent == tmp_path.resolve()
-    assert not child_cwd.exists()
+    assert Path(cwd_log.read_text().strip()).resolve() == (tmp_path / "work").resolve()
 
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is required")
