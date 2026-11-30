@@ -700,6 +700,63 @@ async def test_api_edit_role(mock_aiohttp: aioresponses) -> None:
     assert result["colour"] == "#FF0000"
 
 
+_ROLE_URL = f"{BASE_URL}/servers/srv1/roles/role1"
+
+
+async def test_a_final_4xx_raises_stoat_refused_error_with_its_status(
+    mock_aiohttp: aioresponses,
+) -> None:
+    """SC-4.1 (#1247): a subclass of MigrationError, same message text, status attached."""
+    from discord_ferry.errors import StoatRefusedError
+
+    mock_aiohttp.patch(_ROLE_URL, status=422, payload={"type": "InvalidOperation"})
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(StoatRefusedError) as excinfo:
+            await api_edit_role(session, BASE_URL, TOKEN, "srv1", "role1", colour="#112233")
+    assert isinstance(excinfo.value, MigrationError)
+    assert excinfo.value.status == 422
+    assert str(excinfo.value).startswith("API error 422:")
+
+
+async def test_a_4xx_with_a_body_that_is_not_utf8_is_still_a_refusal(
+    mock_aiohttp: aioresponses,
+) -> None:
+    """SC-4.2 (#1247): the body is read with errors="replace", so no UnicodeDecodeError."""
+    from discord_ferry.errors import StoatRefusedError
+
+    mock_aiohttp.patch(_ROLE_URL, status=400, body=b"\xff")
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(StoatRefusedError) as excinfo:
+            await api_edit_role(session, BASE_URL, TOKEN, "srv1", "role1", colour="#112233")
+    assert excinfo.value.status == 400
+
+
+@pytest.mark.parametrize(
+    "failure", ["bad-gateway", "connection-error", "non-json-200", "server-error-500"]
+)
+async def test_transient_failures_are_not_refusals(
+    mock_aiohttp: aioresponses, failure: str
+) -> None:
+    """SC-4.3 (#1247): retries exhausted, a lost connection, an unreadable 200 and a 500 all
+    stay plain MigrationError, so a caller never reads them as Stoat saying no."""
+    from discord_ferry.errors import StoatRefusedError
+
+    for _ in range(3):
+        if failure == "bad-gateway":
+            mock_aiohttp.patch(_ROLE_URL, status=502, body="Bad Gateway")
+        elif failure == "connection-error":
+            mock_aiohttp.patch(_ROLE_URL, exception=aiohttp.ClientError("Connection refused"))
+        elif failure == "non-json-200":
+            mock_aiohttp.patch(_ROLE_URL, status=200, body="not json", content_type="text/plain")
+        else:
+            mock_aiohttp.patch(_ROLE_URL, status=500, body="boom")
+    with patch("discord_ferry.migrator.api.asyncio.sleep", new_callable=AsyncMock):
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(MigrationError) as excinfo:
+                await api_edit_role(session, BASE_URL, TOKEN, "srv1", "role1", colour="#112233")
+    assert not isinstance(excinfo.value, StoatRefusedError)
+
+
 # ---------------------------------------------------------------------------
 # api_edit_role_ranks
 # ---------------------------------------------------------------------------

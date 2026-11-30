@@ -30,6 +30,7 @@ from discord_ferry.errors import (
     DuplicateSendError,
     MessageSendFailure,
     MigrationError,
+    StoatRefusedError,
 )
 from discord_ferry.state import is_stoat_id
 
@@ -637,7 +638,11 @@ async def _api_request_inner(
                             "Stoat rejected a cached Idempotency-Key without a message identifier"
                         )
 
-                text = await resp.text()
+                # errors="replace": aiohttp decodes with errors="strict" by default, so a reply
+                # that is not valid UTF-8 escaped as a raw UnicodeDecodeError (#1247).
+                text = await resp.text(errors="replace")
+                if 400 <= resp.status < 500:
+                    raise StoatRefusedError(f"API error {resp.status}: {text}", status=resp.status)
                 raise MigrationError(f"API error {resp.status}: {text}")
         except MessageSendFailure as failure:
             if message_recovery is None or failure.disposition == "confirmed_rejected":

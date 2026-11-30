@@ -42,6 +42,20 @@ class MigrationError(FerryError):
     """Error during migration phase."""
 
 
+class StoatRefusedError(MigrationError):
+    """Stoat answered a request with a final 4xx: a definite refusal (#1247).
+
+    Network failures, exhausted retries, an open circuit breaker, a 5xx and an unreadable
+    reply stay plain ``MigrationError``, so a caller that wants to react only to a refusal
+    can tell it apart. Subclasses ``MigrationError``, so every existing handler still
+    catches it, and the message text is the one callers already see.
+    """
+
+    def __init__(self, message: str, *, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 class PermissionSafetyError(MigrationError):
     """Preserve the permission outcome without exposing diagnostic text."""
 
