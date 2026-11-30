@@ -81,7 +81,7 @@ export const REVIEWER_RUNTIME_FILES = [
   'context7-mcp.mjs',
   'context7/package.json',
   'context7/package-lock.json',
-  'vibe-review.mjs',
+  'codex-review.mjs',
   'qwen-review.mjs',
   'claude-review.mjs',
   'review-ensemble.mjs',

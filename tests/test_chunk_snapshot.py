@@ -376,6 +376,9 @@ def test_authorized_critical_findings_still_block(tmp_path: Path) -> None:
     assert report["unsafe_command_rejected"] is True
     assert report["failed_checks_rejected"] is True
     assert report["invalid_scoped_review_rejected"] is True
+    assert report["old_pair_scoped_review_rejected"] is True
+    assert report["wrong_model_scoped_review_rejected"] is True
+    assert report["claude_host_scoped_review_passes"] is True
 
 
 def test_single_chunk_full_uses_final_reviews_without_chunk_calls(

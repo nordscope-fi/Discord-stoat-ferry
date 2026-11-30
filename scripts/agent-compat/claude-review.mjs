@@ -281,7 +281,7 @@ async function selfTest() {
   const recorded = await runClaudeReview({
     prompt: 'fixture',
     record: true,
-    substitutionFor: 'mistral-vibe',
+    substitutionFor: 'codex',
     resolve: () => '/fixture/claude',
     run: async (command, args) => args.includes('--help')
       ? { stdout: help }
@@ -289,7 +289,7 @@ async function selfTest() {
   });
   check('record proves Sonnet substitution and medium effort command',
     recorded.resolved_model === CLAUDE_CANONICAL_MODEL
-      && recorded.substitution_for === 'mistral-vibe');
+      && recorded.substitution_for === 'codex');
   let sandboxSafe = false;
   try {
     await runClaudeReview({

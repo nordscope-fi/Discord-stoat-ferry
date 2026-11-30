@@ -83,10 +83,7 @@ import {
 } from '../../scripts/agent-compat/review-verification.mjs';
 import { shellWords } from '../../scripts/agent-compat/shell-words.mjs';
 import { readReviewerField } from '../../scripts/agent-compat/proton-credential.mjs';
-import {
-  runVibeCommand,
-  runVibeReview,
-} from '../../scripts/agent-compat/vibe-review.mjs';
+import { runCodexReview } from '../../scripts/agent-compat/codex-review.mjs';
 import {
   parseQwenResponse,
   requestQwen,
@@ -112,7 +109,7 @@ function writeJson(value) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
-function vibeCommandWriter(fault) {
+function commandWriter(fault) {
   const stream = new EventEmitter();
   let output = '';
   let writes = 0;
@@ -143,138 +140,7 @@ function vibeCommandWriter(fault) {
   };
 }
 
-function vibeCommandFailure(argument) {
-  for (const kind of ['credential', 'timeout', 'schema', 'wrong-model', 'http', 'unknown']) {
-    if (argument.endsWith(`-${kind}`)) return kind;
-  }
-  if (argument.startsWith('failure-') || argument.endsWith('-delayed-failure')) return 'unknown';
-  return null;
-}
-
-function vibeCommandResponse(content = JSON.stringify({
-  findings: [],
-  summary: 'clean',
-  confidence: 'high',
-})) {
-  return new Response(JSON.stringify({
-    id: 'vibe-command-fixture',
-    model: 'zai-glm-5-2',
-    choices: [{
-      index: 0,
-      finish_reason: 'stop',
-      message: { role: 'assistant', content },
-    }],
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-}
-
-async function vibeDirectCommand(argument, brokenStdout) {
-  const failure = vibeCommandFailure(argument);
-  const delayed = argument.includes('delayed-');
-  const fault = [
-    'serialize-fails',
-    'write-throws',
-    'write-callback-fails',
-    'write-emits-error',
-    'partial-write',
-  ].find(name => argument.endsWith(name)) ?? null;
-  const caller = argument.startsWith('probe-') ? 'probe' : 'regular';
-  const writer = vibeCommandWriter(fault);
-  let calls = 0;
-  let selfTests = 0;
-  let stderr = '';
-  let observed = null;
-  let returnedRecord = null;
-  const review = async (options) => {
-    calls += 1;
-    observed = options;
-    const credential = async () => {
-      if (failure === 'credential') {
-        const error = new Error('FERRY_SECRET_CANARY');
-        error.code = 'CREDENTIAL';
-        throw error;
-      }
-      return 'FERRY_SECRET_CANARY';
-    };
-    const fetcher = async () => {
-      if (delayed) await new Promise(resolve => setTimeout(resolve, 50));
-      if (failure === 'schema') return vibeCommandResponse('FERRY_SECRET_CANARY');
-      if (failure === 'wrong-model') {
-        const response = await vibeCommandResponse().json();
-        response.model = 'FERRY_SECRET_CANARY';
-        return new Response(JSON.stringify(response), { status: 200 });
-      }
-      if (failure === 'http') return new Response('FERRY_SECRET_CANARY', { status: 503 });
-      if (failure === 'unknown') throw new Error('FERRY_SECRET_CANARY');
-      return vibeCommandResponse();
-    };
-    const timeout = failure === 'timeout' ? {
-      fetcher: (_url, request) => new Promise((_resolve, reject) => {
-        request.signal.addEventListener('abort', () => reject(request.signal.reason));
-      }),
-      schedule: callback => {
-        queueMicrotask(callback);
-        return 1;
-      },
-      cancel: () => {},
-    } : {};
-    returnedRecord = await runVibeReview({ ...options, credential, fetcher, ...timeout });
-    return returnedRecord;
-  };
-  let argv;
-  let payload = 'FERRY_SECRET_CANARY';
-  if (argument === 'self-test') argv = ['--self-test'];
-  else if (argument === 'unknown-argument') argv = ['--unknown'];
-  else if (argument === 'empty-input') {
-    argv = [];
-    payload = '';
-  } else if (argument === 'final-empty-slot') argv = ['--slot'];
-  else if (caller === 'probe') argv = ['--live-probe'];
-  else argv = ['--mode', 'chunk', '--title', 'Fixture', '--focus', 'Safe failure'];
-  const commandOptions = {
-    argv,
-    home: '/fixture-home',
-    payload,
-    review,
-    runSelfTest: async () => { selfTests += 1; },
-    stringify: fault === 'serialize-fails'
-      ? () => { throw new Error('FERRY_SECRET_CANARY'); }
-      : JSON.stringify,
-    ...(brokenStdout ? {} : {
-      stdout: writer.stream,
-      stderr: line => { stderr += line; },
-    }),
-  };
-  const status = await runVibeCommand(commandOptions);
-  if (brokenStdout) {
-    process.exitCode = status;
-    return;
-  }
-  const output = writer.output();
-  writeJson({
-    status,
-    calls,
-    writes: writer.writes(),
-    stdout_lines: output.split('\n').filter(Boolean),
-    stdout_ends_newline: output.endsWith('\n'),
-    success_bytes_match: returnedRecord === null
-      ? null
-      : output === `${JSON.stringify(returnedRecord)}\n`,
-    stderr,
-    self_tests: selfTests,
-    slot: observed?.slot ?? null,
-    home_is_preserved: observed?.home === '/fixture-home',
-    regular_prompt_preserved: observed?.prompt?.includes('Under review: Fixture') === true
-      && observed.prompt.includes('Review focus: Safe failure')
-      && observed.prompt.endsWith('\n\nFERRY_SECRET_CANARY'),
-    probe_prompt_preserved: observed?.prompt === `Return exactly this review JSON: ${JSON.stringify({
-      findings: [],
-      summary: 'live Vibe reviewer ready',
-      confidence: 'high',
-    })}`,
-  });
-}
-
-function qwenCommandBody(model = 'qwen3.8-max') {
+function qwenCommandBody(model = 'qwen4-max') {
   return {
     id: 'qwen-command-fixture',
     model,
@@ -290,7 +156,7 @@ function qwenCommandBody(model = 'qwen3.8-max') {
 function qwenIdleResponse() {
   const event = `data: ${JSON.stringify({
     id: 'qwen-command-fixture',
-    model: 'qwen3.8-max',
+    model: 'qwen4-max',
     choices: [{ delta: { reasoning_content: 'FERRY_SECRET_CANARY' }, finish_reason: null }],
   })}\n\n`;
   return {
@@ -335,7 +201,7 @@ async function qwenDirectCommand(argument, brokenStdout) {
           || argument.endsWith('-delayed-failure')
           ? 'unknown'
           : null;
-  const writer = vibeCommandWriter(fault);
+  const writer = commandWriter(fault);
   let calls = 0;
   let selfTests = 0;
   let stderr = '';
@@ -940,9 +806,6 @@ esac
 const [mode, argument] = process.argv.slice(2);
 
 switch (mode) {
-  case 'vibe-direct-command':
-    await vibeDirectCommand(argument, process.argv.includes('--broken-stdout-child'));
-    break;
   case 'qwen-direct-command':
     await qwenDirectCommand(argument, process.argv.includes('--broken-stdout-child'));
     break;
@@ -999,13 +862,13 @@ switch (mode) {
   case 'review-failure-record': {
     if (argument !== 'matrix') throw new Error('unknown review failure record fixture');
     writeJson({
-      vibe: makeReviewFailureRecord({
-        adapter: 'vibe',
-        slot: 'mistral-vibe',
-        requestedModel: 'zai-glm-5-2',
-        provider: 'vibe',
+      codex: makeReviewFailureRecord({
+        adapter: 'codex',
+        slot: 'codex',
+        requestedModel: 'gpt-5.6-sol',
+        provider: 'codex',
         failureClass: 'provider',
-        failureStage: 'vibe-response',
+        failureStage: 'codex-response',
         durationMs: 12.5,
         httpStatus: 503,
         failureReason: 'FERRY_SECRET_CANARY',
@@ -1014,7 +877,7 @@ switch (mode) {
       qwen_schema: makeReviewFailureRecord({
         adapter: 'qwen',
         slot: 'qwen',
-        requestedModel: 'qwen3.8-max',
+        requestedModel: 'qwen4-max',
         provider: 'qwen',
         failureClass: 'schema',
         failureStage: 'qwen-response',
@@ -1025,7 +888,7 @@ switch (mode) {
       qwen_timeout: makeReviewFailureRecord({
         adapter: 'qwen',
         slot: 'qwen',
-        requestedModel: 'qwen3.8-max',
+        requestedModel: 'qwen4-max',
         provider: 'qwen',
         failureClass: 'timeout',
         failureStage: 'qwen-response',
@@ -1048,7 +911,7 @@ switch (mode) {
       invalid: makeReviewFailureRecord({
         adapter: 'qwen',
         slot: 'qwen',
-        requestedModel: 'qwen3.8-max',
+        requestedModel: 'qwen4-max',
         provider: 'qwen',
         failureClass: 'FERRY_SECRET_CANARY',
         failureStage: 'FERRY_SECRET_CANARY',
@@ -1194,8 +1057,8 @@ switch (mode) {
     const recordFor = (command, slot = 'plan-qwen') => makeReviewRecord({
       adapter: 'qwen-api',
       slot,
-      requestedModel: 'qwen3.8-max',
-      resolvedModel: 'qwen3.8-max',
+      requestedModel: 'qwen4-max',
+      resolvedModel: 'qwen4-max',
       sessionId: 'authorization-fixture',
       durationMs: 1,
       status: 'valid',
@@ -1227,18 +1090,18 @@ switch (mode) {
     }
     const unsafe = commands.shell;
     const qwen = async ({ slot }) => recordFor(unsafe, slot);
-    const vibe = async ({ slot }) => makeReviewRecord({
-      adapter: 'vibe',
+    const codex = async ({ slot }) => makeReviewRecord({
+      adapter: 'codex',
       slot,
-      requestedModel: 'zai-glm-5-2',
-      resolvedModel: 'zai-glm-5-2',
-      sessionId: 'clean-vibe',
+      requestedModel: 'gpt-5.6-sol',
+      resolvedModel: 'gpt-5.6-sol',
+      sessionId: 'clean-codex',
       durationMs: 1,
       status: 'valid',
       root: checkout,
       result: { findings: [], summary: 'clean', confidence: 'high' },
     });
-    const ensemble = await runEnsemble({ prompt: 'fixture' }, { vibe, qwen });
+    const ensemble = await runEnsemble({ prompt: 'fixture' }, { codex, qwen });
     const plan = await runPlanReview({
       request: { prompt: 'fixture' },
       adapters: { qwen },
@@ -1525,225 +1388,112 @@ switch (mode) {
       return 'fixture-api-key';
     };
     const clean = { findings: [], summary: 'clean', confidence: 'high' };
-    await runVibeReview({
-      prompt: 'fixture',
-      home: process.cwd(),
-      credential,
-      fetcher: async () => new Response(JSON.stringify({
-        id: 'fixture-vibe',
-        model: 'zai-glm-5-2',
-        choices: [{
-          finish_reason: 'stop',
-          message: { role: 'assistant', content: JSON.stringify(clean) },
-        }],
-      })),
-    });
     await runQwenReview({
       prompt: 'fixture',
       home: process.cwd(),
       credential,
       request: async () => ({
         id: 'fixture-qwen',
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         choices: [{ message: { role: 'assistant', content: JSON.stringify(clean) } }],
       }),
     });
     writeJson({ providers: calls.map((call) => call.provider) });
     break;
   }
-  case 'vibe-review': {
-    const clean = {
-      findings: [],
-      summary: 'clean',
-      confidence: 'high',
-    };
-    // Reply shapes seen from zai-glm-5-2: prose ahead of the fenced JSON, and
-    // bare JSON whose own text quotes a fence.
-    const replies = {
-      'prose-before-fence': [
-        'Looking at this chunk, I need to verify the rename.',
-        '',
-        '```json',
-        JSON.stringify({ ...clean, summary: 'prose first' }, null, 2),
-        '```',
-      ].join('\n'),
-      'code-block-before-fence': [
-        'The old line was:',
-        '',
-        '```python',
-        'x = 1',
-        '```',
-        '',
-        '```json',
-        JSON.stringify({ ...clean, summary: 'after a code block' }),
-        '```',
-      ].join('\n'),
-      'prose-then-quoted-fence': [
-        'Review follows.',
-        '',
-        '```json',
-        JSON.stringify({ ...clean, summary: 'quotes ``` inside' }, null, 2),
-        '```',
-      ].join('\n'),
-      'fence-after-the-answer': [
-        'Review follows.',
-        '',
-        '```json',
-        JSON.stringify({ ...clean, summary: 'before an example' }),
-        '```',
-        '',
-        'To check it, run:',
-        '```bash',
-        'rg -n pattern file',
-        '```',
-      ].join('\n'),
-      'prose-crlf': `Review follows.\r\n\r\n\`\`\`json\r\n${JSON.stringify(clean)}\r\n\`\`\``,
-      'prose-before-invalid-findings': 'Review follows.\n\n```json\n{"findings":[]}\n```',
-      'prose-without-json': 'Looking at this chunk, I found nothing to report.',
-      'bare-json-quoting-a-fence': JSON.stringify({ ...clean, summary: 'see ```json``` above' }),
-    };
-    const keyCanary = 'FERRY_KEY_CANARY_0123456789';
-    const reply = (overrides = {}, init = {}) => new Response(JSON.stringify({
-      id: 'cmpl-fixture-1',
-      model: 'zai-glm-5-2',
-      choices: [{
-        index: 0,
-        finish_reason: 'stop',
-        message: { role: 'assistant', content: replies[argument] ?? JSON.stringify(clean) },
-      }],
-      ...overrides,
-    }), { status: 200, headers: { 'Content-Type': 'application/json' }, ...init });
-    const sent = [];
-    const fetcher = async (url, options) => {
-      sent.push({ url, options });
-      // An undefined member is dropped by JSON.stringify, so the reply has no model.
-      if (argument === 'missing-model') return reply({ model: undefined });
-      if (argument === 'wrong-model') return reply({ model: 'zai-glm-5-1' });
-      if (argument === 'tool-call') {
-        return reply({
-          choices: [{
-            index: 0,
-            finish_reason: 'tool_calls',
-            message: {
-              role: 'assistant',
-              content: '',
-              tool_calls: [{ id: 'call-1', function: { name: 'read_file', arguments: '{}' } }],
-            },
-          }],
-        });
-      }
-      if (argument === 'tool-call-with-stop') {
-        return reply({
-          choices: [{
-            index: 0,
-            finish_reason: 'stop',
-            message: {
-              role: 'assistant',
-              content: JSON.stringify(clean),
-              tool_calls: [{ id: 'call-1', function: { name: 'read_file', arguments: '{}' } }],
-            },
-          }],
-        });
-      }
-      if (argument === 'http-error') {
-        return new Response(`upstream rejected ${keyCanary}`, { status: 503 });
-      }
-      if (argument === 'canary-fetch-error') {
-        throw new Error(`connect failed with ${options.headers.Authorization}`);
-      }
+  case 'codex-review': {
+    const clean = { findings: [], summary: 'clean', confidence: 'high' };
+    const root = mkdtempSync(join(tmpdir(), 'ferry-codex-fixture-'));
+    const threadId = '019e1111-2222-3333-4444-555555555555';
+    const sessionDirectory = join(root, '2026', '11', '30');
+    mkdirSync(sessionDirectory, { recursive: true });
+    const sessionPath = join(
+      sessionDirectory,
+      `rollout-2026-11-30T10-00-00-${threadId}.jsonl`,
+    );
+    const turnContext = (model, sandbox = 'read-only') => `${JSON.stringify({
+      type: 'turn_context',
+      payload: { model, sandbox_policy: { type: sandbox } },
+    })}\n`;
+    const canary = 'FERRY_SECRET_CANARY';
+    const calls = [];
+    let temporaryFiles = [];
+    if (argument !== 'missing-session' && argument !== 'no-thread') {
+      writeFileSync(sessionPath, [
+        turnContext('gpt-5.5'),
+        turnContext(argument === 'wrong-model' ? 'gpt-5.5' : 'gpt-5.6-sol',
+          argument === 'writable-sandbox' ? 'workspace-write' : 'read-only'),
+      ].join(''));
+    }
+    if (argument === 'wrong-model') {
+      // A newer record from another run names the right model. Picking the
+      // newest file instead of this run's thread id would wrongly pass.
+      writeFileSync(join(
+        sessionDirectory,
+        'rollout-2026-11-30T23-59-59-019e9999-9999-9999-9999-999999999999.jsonl',
+      ), turnContext('gpt-5.6-sol'));
+    }
+    const started = `${JSON.stringify({ type: 'thread.started', thread_id: threadId })}\n`
+      + `${JSON.stringify({ type: 'turn.completed' })}\n`;
+    const run = async (command, args, options) => {
+      calls.push({ command, args, options });
+      const outputFile = args[args.indexOf('-o') + 1];
+      const schemaFile = args[args.indexOf('--output-schema') + 1];
+      temporaryFiles = [outputFile, schemaFile];
       if (argument === 'timeout') {
-        return new Promise((_resolve, reject) => {
-          options.signal.addEventListener('abort', () => reject(options.signal.reason));
-        });
+        const error = new Error(canary);
+        error.name = 'TimeoutError';
+        error.stderr = canary;
+        throw error;
       }
-      if (argument === 'array-content') {
-        return reply({
-          choices: [{
-            index: 0,
-            finish_reason: 'stop',
-            message: {
-              role: 'assistant',
-              content: [
-                { type: 'thinking', thinking: [{ type: 'text', text: 'working' }] },
-                { type: 'text', text: JSON.stringify({ ...clean, summary: 'from chunks' }) },
-              ],
-            },
-          }],
-        });
+      if (argument === 'child-failure') {
+        const error = new Error(canary);
+        error.status = 7;
+        error.stderr = canary;
+        error.stdout = canary;
+        throw error;
       }
-      if (argument === 'truncated') {
-        return reply({
-          choices: [{
-            index: 0,
-            finish_reason: 'length',
-            message: { role: 'assistant', content: JSON.stringify(clean) },
-          }],
-        });
-      }
-      if (argument === 'unreadable-body') {
-        return new Response('not json', { status: 200 });
-      }
-      if (argument === 'empty-content') {
-        return reply({
-          choices: [{
-            index: 0,
-            finish_reason: 'stop',
-            message: { role: 'assistant', content: '' },
-          }],
-        });
-      }
-      return reply();
+      const reply = argument === 'invalid-findings'
+        ? JSON.stringify({ findings: [], summary: canary })
+        : argument === 'canary-reply' ? canary : JSON.stringify(clean);
+      writeFileSync(outputFile, reply);
+      return { stdout: argument === 'no-thread' ? '{"type":"turn.started"}\n' : started };
     };
     try {
-      const record = await runVibeReview({
-        prompt: argument === 'stdin-prompt' ? 'FERRY_SECRET_CANARY' : 'fixture prompt',
-        home: process.cwd(),
-        credential: async () => keyCanary,
-        fetcher,
-        ...(argument === 'timeout' ? { timeoutMs: 20 } : {}),
+      const record = await runCodexReview({
+        prompt: 'fixture prompt',
+        resolve: () => '/fixture/codex',
+        run,
+        sessionsRoot: argument === 'missing-session' ? join(root, 'absent') : root,
       });
-      if (argument in replies) writeJson({ status: record.status, summary: record.summary });
-      if (argument === 'array-content') writeJson({ summary: record.summary });
-      if (argument === 'valid') {
-        writeJson({
-          status: record.status,
-          requested_model: record.requested_model,
-          resolved_model: record.resolved_model,
-          session_id: record.session_id,
-        });
-      }
-      if (argument === 'request') {
-        const body = JSON.parse(sent[0].options.body);
-        const headers = sent[0].options.headers;
-        writeJson({
-          calls: sent.length,
-          url: sent[0].url,
-          method: sent[0].options.method,
-          model: body.model,
-          temperature: body.temperature,
-          max_tokens: body.max_tokens,
-          reasoning_effort: body.reasoning_effort,
-          has_tools: 'tools' in body,
-          prompt_in_user_message: body.messages.some((message) =>
-            message.role === 'user' && message.content.includes('fixture prompt')),
-          authorization_is_bearer_key: headers.Authorization === `Bearer ${keyCanary}`,
-          key_outside_authorization: JSON.stringify({ ...headers, Authorization: '' }).includes(keyCanary)
-            || sent[0].options.body.includes(keyCanary)
-            || sent[0].url.includes(keyCanary),
-        });
-      }
+      const [call] = calls;
+      writeJson({
+        status: record.status,
+        adapter: record.adapter,
+        slot: record.slot,
+        requested_model: record.requested_model,
+        resolved_model: record.resolved_model,
+        session_id: record.session_id,
+        findings: record.findings.length,
+        command: call.command,
+        args: call.args,
+        input: call.options.input,
+        timeout_ms: call.options.timeoutMs,
+        temp_removed: temporaryFiles.every((file) => !existsSync(file)),
+      });
     } catch (error) {
-      const safe = {
+      writeJson({
         stage: error.stage ?? null,
+        code: error.code ?? null,
         error: error.message,
         classification: error.classification ?? null,
-      };
-      if (['http-error', 'canary-fetch-error', 'timeout', 'missing-model', 'wrong-model'].includes(argument)) {
-        writeJson(safe);
-      } else {
-        process.stderr.write(`${error.message}\n`);
-      }
+        has_duration: Number.isFinite(error.durationMs),
+        temp_removed: temporaryFiles.every((file) => !existsSync(file)),
+        leaks_canary: JSON.stringify({ ...error, message: error.message }).includes(canary),
+      });
       process.exitCode = 1;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
     break;
   }
@@ -1787,12 +1537,12 @@ switch (mode) {
         const stream = [
           `data: ${JSON.stringify({
             id: 'fixture-review',
-            model: 'qwen3.8-max',
+            model: 'qwen4-max',
             choices: [{ delta: { content }, finish_reason: null }],
           })}\n\n`,
           `data: ${JSON.stringify({
             id: 'fixture-review',
-            model: 'qwen3.8-max',
+            model: 'qwen4-max',
             choices: [{ delta: {}, finish_reason: 'stop' }],
           })}\n\n`,
           'data: [DONE]\n\n',
@@ -1834,22 +1584,22 @@ switch (mode) {
     const events = [
       `data: ${JSON.stringify({
         id: 'stream-session',
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         choices: [{ delta: { reasoning_content: 'private reasoning' }, finish_reason: null }],
       })}\r\n\r\n`,
       `data: ${JSON.stringify({
         id: 'stream-session',
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         choices: [{ delta: { content: review.slice(0, 23) }, finish_reason: null }],
       })}\n\n`,
       `data: ${JSON.stringify({
         id: 'stream-session',
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         choices: [{ delta: { content: review.slice(23) }, finish_reason: null }],
       })}\n\n`,
       `data: ${JSON.stringify({
         id: 'stream-session',
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         choices: [{ delta: {}, finish_reason: 'stop' }],
       })}\n\n`,
       'data: [DONE]\n\n',
@@ -1858,7 +1608,7 @@ switch (mode) {
     if (argument === 'length') {
       events[3] = `data: ${JSON.stringify({
         id: 'stream-session',
-        model: 'qwen3.8-max',
+        model: 'qwen4-max',
         choices: [{ delta: {}, finish_reason: 'length' }],
       })}\n\n`;
     }
@@ -1902,7 +1652,7 @@ switch (mode) {
       break;
     }
     const clean = JSON.stringify({ findings: [], summary: 'clean', confidence: 'high' });
-    const event = ({ model = 'qwen3.8-max', delta = {}, finishReason = null } = {}) =>
+    const event = ({ model = 'qwen4-max', delta = {}, finishReason = null } = {}) =>
       `data: ${JSON.stringify({
         id: 'schema-session',
         ...(model === null ? {} : { model }),
@@ -1919,7 +1669,7 @@ switch (mode) {
     };
     const responseBody = (content) => ({
       id: 'schema-session',
-      model: 'qwen3.8-max',
+      model: 'qwen4-max',
       choices: [{ message: { role: 'assistant', content } }],
     });
     try {
@@ -1995,7 +1745,7 @@ switch (mode) {
     const clean = JSON.stringify({ findings: [], summary: 'clean', confidence: 'high' });
     const event = (delta, finishReason = null) => `data: ${JSON.stringify({
       id: 'deadline-session',
-      model: 'qwen3.8-max',
+      model: 'qwen4-max',
       choices: [{ delta, finish_reason: finishReason }],
     })}\n\n`;
     const streamResponse = (kind) => {
@@ -2074,7 +1824,7 @@ switch (mode) {
     const clean = JSON.stringify({ findings: [], summary: 'clean', confidence: 'high' });
     const event = (delta, finishReason = null) => `data: ${JSON.stringify({
       id: 'limit-session',
-      model: 'qwen3.8-max',
+      model: 'qwen4-max',
       choices: [{ delta, finish_reason: finishReason }],
     })}\n\n`;
     let now = 0;
@@ -2142,12 +1892,12 @@ switch (mode) {
       clock: { now: () => now },
     });
     const advisory = await runEnsemble({ prompt: 'fixture' }, {
-      vibe: async ({ slot }) => makeReviewRecord({
-        adapter: 'vibe',
+      codex: async ({ slot }) => makeReviewRecord({
+        adapter: 'codex',
         slot,
-        requestedModel: 'zai-glm-5-2',
-        resolvedModel: 'zai-glm-5-2',
-        sessionId: 'vibe-session',
+        requestedModel: 'gpt-5.6-sol',
+        resolvedModel: 'gpt-5.6-sol',
+        sessionId: 'codex-session',
         durationMs: 1,
         status: 'valid',
         result: { findings: [], summary: 'clean', confidence: 'high' },
@@ -2190,7 +1940,7 @@ switch (mode) {
       if (argument === 'schema') {
         return {
           id: 'schema-session',
-          model: 'qwen3.8-max',
+          model: 'qwen4-max',
           choices: [{ message: { content: '{"findings":[]}' } }],
         };
       }
@@ -2218,17 +1968,17 @@ switch (mode) {
       request,
       clock,
     });
-    const vibe = async ({ slot }) => makeReviewRecord({
-      adapter: 'vibe',
+    const codex = async ({ slot }) => makeReviewRecord({
+      adapter: 'codex',
       slot,
-      requestedModel: 'zai-glm-5-2',
-      resolvedModel: 'zai-glm-5-2',
-      sessionId: 'vibe-session',
+      requestedModel: 'gpt-5.6-sol',
+      resolvedModel: 'gpt-5.6-sol',
+      sessionId: 'codex-session',
       durationMs: 1,
       status: 'valid',
       result: { findings: [], summary: 'clean', confidence: 'high' },
     });
-    const advisory = await runEnsemble({ prompt: 'fixture' }, { vibe, qwen });
+    const advisory = await runEnsemble({ prompt: 'fixture' }, { codex, qwen });
     const plan = await runPlanReview({
       request: { prompt: 'fixture' },
       adapters: { qwen },
@@ -2267,15 +2017,15 @@ switch (mode) {
         status: 'valid',
         result,
       });
-    const validVibe = ({ slot }) => valid({
-      adapter: 'vibe',
+    const validCodex = ({ slot }) => valid({
+      adapter: 'codex',
       slot,
-      requestedModel: 'zai-glm-5-2',
+      requestedModel: 'gpt-5.6-sol',
     });
     const validQwen = ({ slot }) => valid({
       adapter: 'qwen-api',
       slot,
-      requestedModel: 'qwen3.8-max',
+      requestedModel: 'qwen4-max',
     });
     const validSonnet = ({ slot }) => valid({
       adapter: 'claude',
@@ -2284,14 +2034,14 @@ switch (mode) {
       resolvedModel: 'claude-sonnet-5',
     });
     const cleanEnsemble = await runEnsemble({ prompt: 'fixture' }, {
-      vibe: validVibe,
+      codex: validCodex,
       qwen: validQwen,
     });
-    const failedVibeEnsemble = await runEnsemble({ prompt: 'fixture' }, {
-      vibe: async () => {
+    const failedCodexEnsemble = await runEnsemble({ prompt: 'fixture' }, {
+      codex: async () => {
         const error = new Error('FERRY_SECRET_CANARY');
         error.code = 'CREDENTIAL';
-        error.stage = 'vibe-credential';
+        error.stage = 'codex-child';
         error.durationMs = 11;
         throw error;
       },
@@ -2332,8 +2082,8 @@ switch (mode) {
     });
     writeJson({
       valid_qwen: cleanEnsemble.slots.qwen,
-      valid_vibe: cleanEnsemble.slots['mistral-vibe'],
-      failed_vibe: failedVibeEnsemble.slots['mistral-vibe'],
+      valid_codex: cleanEnsemble.slots.codex,
+      failed_codex: failedCodexEnsemble.slots.codex,
       plan_qwen: qwenPlan.attempts[0],
       valid_sonnet: sonnetPlan.attempts[0],
       failed_sonnet: failedSonnetPlan.attempts[0],
@@ -2371,12 +2121,12 @@ switch (mode) {
   case 'provider-failure-reasons': {
     if (argument !== 'matrix') throw new Error('invalid provider failure-reason fixture');
     const clean = { findings: [], summary: 'clean', confidence: 'high' };
-    const vibeRecord = () => makeReviewRecord({
-      adapter: 'vibe',
-      slot: 'mistral-vibe',
-      requestedModel: 'zai-glm-5-2',
-      resolvedModel: 'zai-glm-5-2',
-      sessionId: 'vibe-session',
+    const codexRecord = () => makeReviewRecord({
+      adapter: 'codex',
+      slot: 'codex',
+      requestedModel: 'gpt-5.6-sol',
+      resolvedModel: 'gpt-5.6-sol',
+      sessionId: 'codex-session',
       durationMs: 1,
       status: 'valid',
       result: clean,
@@ -2384,19 +2134,19 @@ switch (mode) {
     const qwenRecord = () => makeReviewRecord({
       adapter: 'qwen-api',
       slot: 'qwen',
-      requestedModel: 'qwen3.8-max',
-      resolvedModel: 'qwen3.8-max',
+      requestedModel: 'qwen4-max',
+      resolvedModel: 'qwen4-max',
       sessionId: 'qwen-session',
       durationMs: 1,
       status: 'valid',
       result: clean,
     });
-    const failedVibe = await runEnsemble({ prompt: 'fixture' }, {
-      vibe: async () => ({ ...vibeRecord(), confidence: 'certain' }),
+    const failedCodex = await runEnsemble({ prompt: 'fixture' }, {
+      codex: async () => ({ ...codexRecord(), confidence: 'certain' }),
       qwen: async () => qwenRecord(),
     });
     const validProviders = await runEnsemble({ prompt: 'fixture' }, {
-      vibe: async () => vibeRecord(),
+      codex: async () => codexRecord(),
       qwen: async () => qwenRecord(),
     });
     const failedSonnet = await runPlanReview({
@@ -2420,10 +2170,10 @@ switch (mode) {
       },
     });
     writeJson({
-      vibe_schema: failedVibe.slots['mistral-vibe'],
+      codex_schema: failedCodex.slots.codex,
       sonnet_schema: failedSonnet.attempts[0],
-      qwen_valid: failedVibe.slots.qwen,
-      vibe_valid: validProviders.slots['mistral-vibe'],
+      qwen_valid: failedCodex.slots.qwen,
+      codex_valid: validProviders.slots.codex,
     });
     break;
   }
@@ -2466,9 +2216,9 @@ switch (mode) {
   case 'ensemble-boundary': {
     const providerRecord = (slot) => {
       const qwen = slot === 'qwen';
-      const model = qwen ? 'qwen3.8-max' : 'zai-glm-5-2';
+      const model = qwen ? 'qwen4-max' : 'gpt-5.6-sol';
       return makeReviewRecord({
-        adapter: qwen ? 'qwen-api' : 'vibe',
+        adapter: qwen ? 'qwen-api' : 'codex',
         slot,
         requestedModel: model,
         resolvedModel: model,
@@ -2479,15 +2229,15 @@ switch (mode) {
       });
     };
     let sonnetCalls = 0;
-    const vibeFails = argument === 'vibe-fails'
+    const codexFails = argument === 'codex-fails'
       || argument === 'both-fail'
-      || argument === 'vibe-credential-fails';
+      || argument === 'codex-credential-fails';
     const qwenFails = argument === 'both-fail';
     const adapters = {
-      vibe: async () => {
-        if (!vibeFails) return providerRecord('mistral-vibe');
+      codex: async () => {
+        if (!codexFails) return providerRecord('codex');
         const error = new Error('FERRY_SECRET_CANARY');
-        if (argument === 'vibe-credential-fails') error.code = 'CREDENTIAL';
+        if (argument === 'codex-credential-fails') error.code = 'CREDENTIAL';
         throw error;
       },
       qwen: async () => {
@@ -2498,6 +2248,50 @@ switch (mode) {
     };
     const report = await runEnsemble({ prompt: 'fixture' }, adapters);
     writeJson(mode === 'ensemble-no-sonnet' ? { ...report, sonnet_calls: sonnetCalls } : report);
+    break;
+  }
+  case 'ensemble-host': {
+    const requests = [];
+    let codexCalls = 0;
+    const record = (slot, adapter, requestedModel, resolvedModel) => makeReviewRecord({
+      adapter,
+      slot,
+      requestedModel,
+      resolvedModel,
+      sessionId: `${slot}-host-session`,
+      durationMs: 1,
+      status: 'valid',
+      result: { findings: [], summary: 'clean', confidence: 'high' },
+    });
+    const adapters = {
+      codex: async () => {
+        codexCalls += 1;
+        return record('codex', 'codex', 'gpt-5.6-sol', 'gpt-5.6-sol');
+      },
+      qwen: async ({ slot }) => record(slot, 'qwen-api', 'qwen4-max', 'qwen4-max'),
+      sonnet: async (request) => {
+        requests.push({ slot: request.slot, record: request.record === true });
+        return record(request.slot, 'claude', 'sonnet', 'claude-sonnet-5');
+      },
+    };
+    const host = argument === 'default' ? undefined : argument;
+    const report = await runEnsemble({ prompt: 'fixture' }, adapters, host ? { host } : undefined);
+    let unknownHost = null;
+    try {
+      await runEnsemble({ prompt: 'fixture' }, adapters, { host: 'vibe' });
+    } catch (error) {
+      unknownHost = error.message;
+    }
+    writeJson({
+      policy: report.policy,
+      host: report.host,
+      valid_slots: report.valid_slots,
+      slots: Object.keys(report.slots),
+      claude_slot: report.slots.claude ?? null,
+      codex_calls: codexCalls,
+      sonnet_requests: requests,
+      unknown_host: unknownHost,
+    });
     break;
   }
   case 'review-verification': {
@@ -2774,7 +2568,7 @@ switch (mode) {
     const commandsRun = [];
     const slots = {};
     for (const [slot, command] of [
-      ['mistral-vibe', 'verify-vibe-slot'],
+      ['codex', 'verify-codex-slot'],
       ['qwen', 'verify-qwen-slot'],
     ]) {
       const report = await verifyFindings([{
@@ -2856,8 +2650,8 @@ switch (mode) {
     const recordFor = (provider) => makeReviewRecord({
       adapter: provider === 'qwen' ? 'qwen-api' : 'claude',
       slot: provider === 'qwen' ? 'plan-qwen' : 'plan-sonnet',
-      requestedModel: provider === 'qwen' ? 'qwen3.8-max' : 'sonnet',
-      resolvedModel: provider === 'qwen' ? 'qwen3.8-max' : 'claude-sonnet-5',
+      requestedModel: provider === 'qwen' ? 'qwen4-max' : 'sonnet',
+      resolvedModel: provider === 'qwen' ? 'qwen4-max' : 'claude-sonnet-5',
       sessionId: `plan-${provider}-session`,
       durationMs: 1,
       status: 'valid',
@@ -2943,8 +2737,8 @@ switch (mode) {
         return makeReviewRecord({
           adapter: 'qwen-api',
           slot: 'plan-qwen',
-          requestedModel: 'qwen3.8-max',
-          resolvedModel: 'qwen3.8-max',
+          requestedModel: 'qwen4-max',
+          resolvedModel: 'qwen4-max',
           sessionId: `qwen-${qwenCalls}`,
           durationMs: 1,
           status: 'valid',
@@ -3047,8 +2841,8 @@ switch (mode) {
         return makeReviewRecord({
           adapter: 'qwen-api',
           slot: 'plan-qwen',
-          requestedModel: 'qwen3.8-max',
-          resolvedModel: 'qwen3.8-max',
+          requestedModel: 'qwen4-max',
+          resolvedModel: 'qwen4-max',
           sessionId: `qwen-${call}`,
           durationMs: 1,
           status: 'valid',
@@ -3105,8 +2899,8 @@ switch (mode) {
     const validRecord = makeReviewRecord({
       adapter: 'qwen-api',
       slot: 'plan-qwen',
-      requestedModel: 'qwen3.8-max',
-      resolvedModel: 'qwen3.8-max',
+      requestedModel: 'qwen4-max',
+      resolvedModel: 'qwen4-max',
       sessionId: 'qwen-round-2',
       durationMs: 1,
       status: 'valid',
@@ -3116,7 +2910,7 @@ switch (mode) {
       ...makeReviewRecord({
         adapter: 'qwen-api',
         slot: 'plan-qwen',
-        requestedModel: 'qwen3.8-max',
+        requestedModel: 'qwen4-max',
         sessionId: null,
         durationMs: 4,
         status: 'failed',
@@ -3296,8 +3090,8 @@ switch (mode) {
     const record = makeReviewRecord({
       adapter: 'qwen-api',
       slot: 'plan-qwen',
-      requestedModel: 'qwen3.8-max',
-      resolvedModel: 'qwen3.8-max',
+      requestedModel: 'qwen4-max',
+      resolvedModel: 'qwen4-max',
       sessionId: 'old-plan-session',
       durationMs: 1,
       status: 'valid',
@@ -3350,8 +3144,8 @@ switch (mode) {
             return makeReviewRecord({
               adapter: 'qwen-api',
               slot: 'plan-qwen',
-              requestedModel: 'qwen3.8-max',
-              resolvedModel: 'qwen3.8-max',
+              requestedModel: 'qwen4-max',
+              resolvedModel: 'qwen4-max',
               sessionId: `plan-qwen-${version}`,
               durationMs: 1,
               status: 'valid',
@@ -4036,7 +3830,7 @@ switch (mode) {
       : [
           '# Host Compatibility',
           'A required collector call intrinsically authorizes each new required payload sent',
-          'to the fixed Vibe and Qwen destinations and excludes optional providers and new destinations.',
+          'to the fixed Codex and Qwen destinations and excludes optional providers and new destinations.',
           'Live provider collection uses the active host credential and network route.',
           'Codex requests escalated execution on the first attempt.',
           'It never tries the workspace sandbox first and never runs a separate credential login.',
@@ -4144,7 +3938,7 @@ switch (mode) {
           'review-contract.mjs', 'resolve-executable.mjs', 'proton-credential.mjs',
           'context7-mcp.mjs',
           'context7/package.json', 'context7/package-lock.json',
-          'vibe-review.mjs', 'qwen-review.mjs', 'claude-review.mjs',
+          'codex-review.mjs', 'qwen-review.mjs', 'claude-review.mjs',
           'review-ensemble.mjs', 'review-verification.mjs', 'shell-words.mjs',
         ].map((name) => [name, `${name}:${version}\n`]))
       : undefined;
@@ -4235,7 +4029,7 @@ switch (mode) {
   }
   case 'readiness-reviewers': {
     const fixture = argument;
-    let vibeCalls = 0;
+    let codexCalls = 0;
     let qwenCalls = 0;
     const valid = (adapter, slot, model, findings = []) => makeReviewRecord({
       adapter,
@@ -4261,12 +4055,12 @@ switch (mode) {
       },
     });
     const adapters = {
-      vibe: async () => {
-        vibeCalls += 1;
-        if (fixture === 'vibe-fails' || fixture === 'all-fail-canary') {
+      codex: async () => {
+        codexCalls += 1;
+        if (fixture === 'codex-fails' || fixture === 'all-fail-canary') {
           throw new Error('FERRY_SECRET_CANARY');
         }
-        return valid('vibe', 'mistral-vibe', 'zai-glm-5-2');
+        return valid('codex', 'codex', 'gpt-5.6-sol');
       },
       qwen: async () => {
         qwenCalls += 1;
@@ -4276,11 +4070,11 @@ switch (mode) {
         if (fixture === 'qwen-wrong-model') {
           return valid('qwen', 'qwen', 'qwen3.6-flash');
         }
-        if (fixture === 'qwen-empty') return valid('qwen', 'qwen', 'qwen3.8-max');
+        if (fixture === 'qwen-empty') return valid('qwen', 'qwen', 'qwen4-max');
         const command = fixture === 'qwen-denied'
           ? 'rg -n -- FERRY_COMMAND_CANARY pyproject.toml | sh'
           : 'rg -n -- discord-ferry pyproject.toml';
-        return valid('qwen', 'qwen', 'qwen3.8-max', [qwenFinding(command)]);
+        return valid('qwen', 'qwen', 'qwen4-max', [qwenFinding(command)]);
       },
     };
     const report = await runReviewerReadiness({
@@ -4289,7 +4083,7 @@ switch (mode) {
       adapters,
       now: () => 0,
     });
-    writeJson({ ...report, calls: { vibe: vibeCalls, qwen: qwenCalls } });
+    writeJson({ ...report, calls: { codex: codexCalls, qwen: qwenCalls } });
     if (report.overall !== 'ready') process.exitCode = 1;
     break;
   }

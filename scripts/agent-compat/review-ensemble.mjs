@@ -24,28 +24,44 @@ import {
 } from './review-contract.mjs';
 import { runClaudeReview } from './claude-review.mjs';
 import { runQwenReview } from './qwen-review.mjs';
-import { runVibeReview } from './vibe-review.mjs';
+import { runCodexReview } from './codex-review.mjs';
 
 const PROVIDERS = [
   {
-    slot: 'mistral-vibe',
-    adapter: 'vibe',
-    requestedModel: 'zai-glm-5-2',
-    call: 'vibe',
+    slot: 'codex',
+    adapter: 'codex',
+    requestedModel: 'gpt-5.6-sol',
+    call: 'codex',
   },
   {
     slot: 'qwen',
     adapter: 'qwen-api',
-    requestedModel: 'qwen3.8-max',
+    requestedModel: 'qwen4-max',
     call: 'qwen',
   },
 ];
+
+const REVIEW_HOSTS = ['claude', 'codex', 'qwen'];
+const ENSEMBLE_POLICY = 'ferry-two-provider-advisory-v3';
+// When Codex built the work, Sonnet takes the first slot so Codex never reviews Codex.
+const CODEX_HOST_FIRST_PROVIDER = Object.freeze({
+  slot: 'claude',
+  adapter: 'claude',
+  requestedModel: 'sonnet',
+  resolvedModel: 'claude-sonnet-5',
+  call: 'sonnet',
+});
+
+export function ensembleProviders(host = 'claude') {
+  if (!REVIEW_HOSTS.includes(host)) throw new Error('host must be claude, codex or qwen');
+  return host === 'codex' ? [CODEX_HOST_FIRST_PROVIDER, PROVIDERS[1]] : PROVIDERS;
+}
 
 const PLAN_PROVIDERS = Object.freeze({
   qwen: {
     slot: 'plan-qwen',
     adapter: 'qwen-api',
-    requestedModel: 'qwen3.8-max',
+    requestedModel: 'qwen4-max',
     call: 'qwen',
   },
   sonnet: {
@@ -258,12 +274,17 @@ function failedProviderRecord(provider, error) {
   });
 }
 
-export async function runEnsemble(request, adapters) {
-  const outcomes = await Promise.allSettled(PROVIDERS.map((provider) =>
-    adapters[provider.call]({ ...request, slot: provider.slot })));
+export async function runEnsemble(request, adapters, { host = 'claude' } = {}) {
+  const providers = ensembleProviders(host);
+  const outcomes = await Promise.allSettled(providers.map((provider) =>
+    adapters[provider.call]({
+      ...request,
+      slot: provider.slot,
+      ...(provider.call === 'sonnet' ? { record: true } : {}),
+    })));
   const slots = {};
-  for (let index = 0; index < PROVIDERS.length; index += 1) {
-    const provider = PROVIDERS[index];
+  for (let index = 0; index < providers.length; index += 1) {
+    const provider = providers[index];
     const outcome = outcomes[index];
     if (outcome.status === 'fulfilled'
         && validProviderRecord(outcome.value, provider)) {
@@ -275,10 +296,11 @@ export async function runEnsemble(request, adapters) {
       : fulfilledFailure(outcome.value, provider);
     slots[provider.slot] = failedProviderRecord(provider, error);
   }
-  const validSlots = PROVIDERS.filter((provider) =>
+  const validSlots = providers.filter((provider) =>
     slots[provider.slot].status === 'valid').length;
   return {
-    policy: 'ferry-two-provider-advisory-v2',
+    policy: ENSEMBLE_POLICY,
+    host,
     valid_slots: validSlots,
     automatic_sonnet_calls: 0,
     availability_blocks: false,
@@ -353,8 +375,10 @@ export function parseArgs(argv) {
     mode: 'chunk',
     title: '',
     focus: '',
+    host: 'claude',
   };
   let planProviderProvided = false;
+  let hostProvided = false;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '--self-test') args.selfTest = true;
@@ -363,6 +387,10 @@ export function parseArgs(argv) {
     else if (argument === '--plan-provider') {
       planProviderProvided = true;
       args.planProvider = argv[++index] ?? '';
+    }
+    else if (argument === '--host') {
+      hostProvided = true;
+      args.host = argv[++index] ?? '';
     }
     else if (argument === '--plan-id') args.planId = argv[++index] ?? '';
     else if (argument === '--plan-ledger') args.planLedger = argv[++index] ?? '';
@@ -375,6 +403,12 @@ export function parseArgs(argv) {
   }
   if (args.planProvider !== 'qwen' && args.planProvider !== 'sonnet') {
     throw new Error('plan provider must be qwen or sonnet');
+  }
+  if (!REVIEW_HOSTS.includes(args.host)) {
+    throw new Error('host must be claude, codex or qwen');
+  }
+  if (args.plan && hostProvided) {
+    throw new Error('--host cannot be combined with --plan');
   }
   if (!args.plan && planProviderProvided) {
     throw new Error('--plan-provider requires --plan');
@@ -393,7 +427,7 @@ function fixtureRecord(provider) {
     adapter: provider.adapter,
     slot: provider.slot,
     requestedModel: provider.requestedModel,
-    resolvedModel: provider.requestedModel,
+    resolvedModel: provider.resolvedModel ?? provider.requestedModel,
     sessionId: `${provider.slot}-session`,
     durationMs: 1,
     status: 'valid',
@@ -405,8 +439,9 @@ async function selfTest() {
   const checks = [];
   const record = (name, ok) => checks.push({ name, ok });
   const adapters = {
-    vibe: async () => fixtureRecord(PROVIDERS[0]),
+    codex: async () => fixtureRecord(PROVIDERS[0]),
     qwen: async () => fixtureRecord(PROVIDERS[1]),
+    sonnet: async () => fixtureRecord(ensembleProviders('codex')[0]),
   };
   const clean = await runEnsemble({ prompt: 'fixture' }, adapters);
   record('both fixed providers are valid', clean.valid_slots === 2);
@@ -415,14 +450,14 @@ async function selfTest() {
 
   const oneFailure = await runEnsemble({ prompt: 'fixture' }, {
     ...adapters,
-    vibe: async () => {
+    codex: async () => {
       const error = new Error('unsafe credential detail');
       error.code = 'CREDENTIAL';
       throw error;
     },
   });
   record('credential failure is recorded',
-    oneFailure.slots['mistral-vibe'].failure_class === 'credential');
+    oneFailure.slots.codex.failure_class === 'credential');
   record('one provider failure does not block',
     oneFailure.valid_slots === 1 && oneFailure.availability_blocks === false);
 
@@ -440,7 +475,7 @@ async function selfTest() {
 
   let sonnetCalls = 0;
   const bothFail = await runEnsemble({ prompt: 'fixture' }, {
-    vibe: async () => { throw new Error('vibe failure'); },
+    codex: async () => { throw new Error('codex failure'); },
     qwen: async () => { throw new Error('qwen failure'); },
     sonnet: async () => { sonnetCalls += 1; },
   });
@@ -448,12 +483,31 @@ async function selfTest() {
     bothFail.valid_slots === 0 && bothFail.availability_blocks === false);
   record('optional Sonnet adapter is never called', sonnetCalls === 0);
 
+  let codexCalls = 0;
+  const codexHost = await runEnsemble({ prompt: 'fixture' }, {
+    ...adapters,
+    codex: async () => { codexCalls += 1; return fixtureRecord(PROVIDERS[0]); },
+  }, { host: 'codex' });
+  record('codex host swaps in the Sonnet slot and never calls Codex',
+    codexCalls === 0 && codexHost.host === 'codex' && codexHost.valid_slots === 2
+      && Object.keys(codexHost.slots).join() === 'claude,qwen');
+  record('default host uses the Codex slot',
+    clean.host === 'claude' && Object.keys(clean.slots).join() === 'codex,qwen');
+  let badHost = false;
+  try { parseArgs(['--host', 'vibe']); } catch { badHost = true; }
+  record('unknown host is rejected', badHost);
+  let planHost = false;
+  try {
+    parseArgs(['--plan', '--plan-id', 'p', '--plan-ledger', 'l', '--host', 'codex']);
+  } catch { planHost = true; }
+  record('host is rejected with --plan', planHost);
+
   const plan = await runPlanReview({
     request: { prompt: 'fixture' },
     inputSha256: reviewInputDigest('fixture'),
     adapters: { qwen: async () => makeReviewRecord({
-      adapter: 'qwen-api', slot: 'plan-qwen', requestedModel: 'qwen3.8-max',
-      resolvedModel: 'qwen3.8-max', sessionId: 'plan-session', durationMs: 1,
+      adapter: 'qwen-api', slot: 'plan-qwen', requestedModel: 'qwen4-max',
+      resolvedModel: 'qwen4-max', sessionId: 'plan-session', durationMs: 1,
       status: 'valid', result: { findings: [], summary: 'clean', confidence: 'high' },
     }) },
   });
@@ -506,7 +560,8 @@ async function main() {
       })
     : await runEnsemble(
         { prompt, home: process.env.HOME },
-        { vibe: runVibeReview, qwen: runQwenReview },
+        { codex: runCodexReview, qwen: runQwenReview, sonnet: runClaudeReview },
+        { host: args.host },
       );
   process.stdout.write(`${JSON.stringify(report)}\n`);
 }
