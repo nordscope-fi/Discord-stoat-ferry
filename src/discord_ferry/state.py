@@ -232,6 +232,22 @@ def _join_notice_code(value: object) -> str:
     return value if isinstance(value, str) and value in JOIN_NOTICE_WORDING else ""
 
 
+# What happened to a role that has a gradient (#1247). Written by apply_role_attributes only.
+ROLE_COLOUR_OUTCOMES = frozenset({"gradient", "gradient_refused"})
+
+
+def _role_colour_outcomes(value: object) -> dict[str, str]:
+    """A saved outcome map, keeping only entries whose value is a known code (a hand-edited
+    file may hold anything else, and none of it may reach the report)."""
+    if not isinstance(value, dict):
+        return {}
+    return {
+        key: code
+        for key, code in value.items()
+        if isinstance(key, str) and isinstance(code, str) and code in ROLE_COLOUR_OUTCOMES
+    }
+
+
 @dataclass
 class MigrationState:
     """Tracks all ID mappings and progress for resume support."""
@@ -298,6 +314,11 @@ class MigrationState:
     # One code from JOIN_NOTICE_WORDING: what this run did about Stoat's join-notice channel
     # (#1249). "" until the channels phase has decided. A code is structural, never free text.
     join_notice_outcome: str = ""
+
+    # Discord role id -> "gradient" or "gradient_refused" (#1247). Written only for a role that
+    # has a secondary colour, overwritten when a resume sends it again, carried by
+    # --incremental. Ids and fixed codes only, so structural and NOT in _TEXT_MEMBERS.
+    role_colour_outcomes: dict[str, str] = field(default_factory=dict)
 
     # Autumn upload cache: "<tag>:<local_path>" -> autumn_file_id (see upload_cache_key).
     # Entries from before #984 have a bare-path key; they are never matched, so a
@@ -1178,6 +1199,7 @@ def _state_to_dict(state: MigrationState) -> dict[str, Any]:
         "author_avatar_links": state.author_avatar_links,
         "author_avatar_reasons": state.author_avatar_reasons,
         "join_notice_outcome": state.join_notice_outcome,
+        "role_colour_outcomes": state.role_colour_outcomes,
         "upload_cache": state.upload_cache,
         "author_names": state.author_names,
         "pending_pins": [list(p) for p in state.pending_pins],
@@ -1274,6 +1296,7 @@ def _dict_to_state(data: dict[str, Any]) -> MigrationState:
             author_avatar_links=data.get("author_avatar_links", {}),
             author_avatar_reasons=data.get("author_avatar_reasons", {}),
             join_notice_outcome=_join_notice_code(data.get("join_notice_outcome", "")),
+            role_colour_outcomes=_role_colour_outcomes(data.get("role_colour_outcomes", {})),
             upload_cache=data.get("upload_cache", {}),
             author_names=data.get("author_names", {}),
             pending_pins=[(p[0], p[1]) for p in data.get("pending_pins", []) if len(p) == 2],
