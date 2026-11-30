@@ -164,7 +164,8 @@ export async function runCodexReview({
     const lastMessageFile = join(temporaryDirectory, 'last-message.json');
     writeFileSync(schemaFile, JSON.stringify(FINDINGS_SCHEMA));
     stage = 'codex-child';
-    // Not --ephemeral: the session file is the model evidence.
+    // The prompt arrives on stdin, so the child starts in the empty temporary directory and
+    // not in the repo checkout (#994). Not --ephemeral: the session file is the model evidence.
     const response = await run(command, [
       'exec',
       '--json',
@@ -176,7 +177,7 @@ export async function runCodexReview({
       '--output-schema', schemaFile,
       '-o', lastMessageFile,
       '-',
-    ], { input: prompt, timeoutMs });
+    ], { input: prompt, timeoutMs, cwd: temporaryDirectory });
     stage = 'codex-response';
     const threadId = parseThreadId(response?.stdout ?? '');
     if (!threadId) throw responseError('WRONG_MODEL');
@@ -276,6 +277,7 @@ function runCodex(args, payload) {
       input: payload,
       encoding: 'utf8',
       timeout: 600000,
+      cwd: temporaryDirectory,
       stdio: ['pipe', 'ignore', 'ignore'],
     });
     const raw = readFileSync(lastMessageFile, 'utf8').trim();
