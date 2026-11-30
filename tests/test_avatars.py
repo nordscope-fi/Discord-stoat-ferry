@@ -648,6 +648,22 @@ async def test_every_token_dependent_reason_is_retried(tmp_path: Path) -> None:
     assert set(state.author_avatar_links) == {"11", "12", "13"}
 
 
+async def test_a_non_string_reason_is_looked_up_again(tmp_path: Path) -> None:
+    """A hand-edited list or dict reason is not settled and does not crash the resume (#1744)."""
+    authors = [_make_author(str(n)) for n in (21, 22)]
+    config = _make_config(tmp_path, discord_token=DISCORD_TOKEN, resume=True)
+    state = _make_state()
+    hand_edited: dict[str, Any] = {"21": ["no_picture"], "22": {"a": 1}}
+    state.author_avatar_reasons = hand_edited
+    with aioresponses() as mock:
+        for author_id in ("21", "22"):
+            mock.get(_user_url(author_id), payload={"id": author_id, "avatar": _HASH})
+        await run_avatars(config, state, [_export_of(*authors)], lambda e: None)
+        assert _request_count(mock) == 2
+    assert state.author_avatar_reasons == {}
+    assert set(state.author_avatar_links) == {"21", "22"}
+
+
 async def test_reasons_that_do_not_depend_on_the_token_are_settled(tmp_path: Path) -> None:
     """An unusable export link or a long link comes out the same on every attempt."""
     authors = [_make_author("21"), _make_author("22")]

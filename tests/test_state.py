@@ -1709,6 +1709,15 @@ def test_author_picture_counts_never_turns_free_text_into_a_key() -> None:
     assert author_picture_counts(state) == {"total": 1, "with_picture": 0, "no_picture": 1}
 
 
+def test_author_picture_counts_skips_a_non_string_reason() -> None:
+    """A hand-edited reason that is a list or a dict is skipped, not a crash (#1744)."""
+    from discord_ferry.state import author_picture_counts
+
+    hand_edited: dict[str, Any] = {"1": "no_picture", "2": ["no_picture"], "3": {"a": 1}}
+    state = MigrationState(author_avatar_reasons=hand_edited)
+    assert author_picture_counts(state) == {"total": 1, "with_picture": 0, "no_picture": 1}
+
+
 def test_pending_emoji_rewrites_round_trips(tmp_path: Path) -> None:
     """SC-ST.1: the resume record survives save then load."""
     state = MigrationState(pending_emoji_rewrites={"850": {"old": "a", "new": "b"}})
