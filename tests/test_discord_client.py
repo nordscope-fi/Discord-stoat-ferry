@@ -255,6 +255,119 @@ async def test_fetch_guild_roles_parses_response(mock_discord: aioresponses) -> 
     assert roles[1].managed is True
 
 
+def _role_payload(role_id: str, name: str, **extra: object) -> dict[str, object]:
+    """One Discord role in the shape the roles endpoint returns, with a flat colour."""
+    return {
+        "id": role_id,
+        "name": name,
+        "permissions": "0",
+        "position": 1,
+        "color": 0x112233,
+        "hoist": False,
+        "managed": False,
+        **extra,
+    }
+
+
+_GRADIENT_COLOURS = {
+    "primary_color": 0x112233,
+    "secondary_color": 0x445566,
+    "tertiary_color": None,
+}
+
+
+async def _fetch_roles(
+    mock_discord: aioresponses, payload: list[dict[str, object]]
+) -> list[DiscordRole]:
+    mock_discord.get(f"{DISCORD_API}/guilds/{GUILD_ID}/roles", payload=payload)
+    async with aiohttp.ClientSession() as session:
+        return await fetch_guild_roles(session, TOKEN, GUILD_ID)
+
+
+async def test_fetch_guild_roles_keeps_a_gradient_in_discords_order(
+    mock_discord: aioresponses,
+) -> None:
+    """SC-1.1 (#1247): a gradient role keeps its colours in Discord's order."""
+    roles = await _fetch_roles(
+        mock_discord, [_role_payload("r1", "Gradient", colors=_GRADIENT_COLOURS)]
+    )
+    assert roles[0].color == 0x112233
+    assert roles[0].secondary_color == 0x445566
+    assert roles[0].tertiary_color is None
+
+
+async def test_fetch_guild_roles_keeps_a_holographic_role_whole(
+    mock_discord: aioresponses,
+) -> None:
+    """SC-1.2 (#1247): the three holographic colours are all kept."""
+    holographic = {
+        "primary_color": 11127295,
+        "secondary_color": 16759788,
+        "tertiary_color": 16761760,
+    }
+    roles = await _fetch_roles(
+        mock_discord, [_role_payload("r1", "Holo", color=11127295, colors=holographic)]
+    )
+    assert roles[0].color == 11127295
+    assert roles[0].secondary_color == 16759788
+    assert roles[0].tertiary_color == 16761760
+
+
+async def test_fetch_guild_roles_reads_a_flat_role_as_before(mock_discord: aioresponses) -> None:
+    """SC-1.3 (#1247): a null secondary, or no `colors` key at all, is a flat role."""
+    roles = await _fetch_roles(
+        mock_discord,
+        [
+            _role_payload(
+                "r1",
+                "FlatWithColors",
+                colors={"primary_color": 0x112233, "secondary_color": None, "tertiary_color": None},
+            ),
+            _role_payload("r2", "FlatWithoutColors"),
+        ],
+    )
+    for role in roles:
+        assert role.color == 0x112233
+        assert role.secondary_color is None
+        assert role.tertiary_color is None
+
+
+@pytest.mark.parametrize(
+    "colors",
+    [
+        pytest.param({"secondary_color": "445566", "tertiary_color": None}, id="secondary-string"),
+        pytest.param({"secondary_color": True, "tertiary_color": None}, id="secondary-bool"),
+        pytest.param({"secondary_color": -1, "tertiary_color": None}, id="secondary-negative"),
+        pytest.param(
+            {"secondary_color": 0x1000000, "tertiary_color": None}, id="secondary-too-large"
+        ),
+        pytest.param({"secondary_color": 0x445566, "tertiary_color": "x"}, id="tertiary-string"),
+        pytest.param({"secondary_color": 0x445566, "tertiary_color": True}, id="tertiary-bool"),
+        pytest.param(
+            {"secondary_color": None, "tertiary_color": 0x778899}, id="tertiary-without-secondary"
+        ),
+        pytest.param([0x445566], id="colors-list"),
+        pytest.param(None, id="colors-null"),
+    ],
+)
+async def test_fetch_guild_roles_ignores_a_malformed_style(
+    mock_discord: aioresponses, colors: object
+) -> None:
+    """SC-1.4 (#1247): a bad value empties BOTH extra colours, keeps the flat colour, and the
+    next role in the same reply still keeps its gradient."""
+    roles = await _fetch_roles(
+        mock_discord,
+        [
+            _role_payload("r1", "Broken", colors=colors),
+            _role_payload("r2", "Fine", colors=_GRADIENT_COLOURS),
+        ],
+    )
+    broken, fine = roles
+    assert (broken.secondary_color, broken.tertiary_color) == (None, None)
+    assert broken.color == 0x112233
+    assert fine.secondary_color == 0x445566
+
+
 async def test_fetch_guild_channels_parses_nsfw_and_overwrites(
     mock_discord: aioresponses,
 ) -> None:

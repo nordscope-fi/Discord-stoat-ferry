@@ -32,6 +32,11 @@ class DiscordRole:
     managed: bool = False
     icon: str = ""
     unicode_emoji: str = ""
+    # The extra colours of a gradient or holographic role (#1247), as Discord's 0 to 0xFFFFFF
+    # integers. Set together by _parse_role_colours: both None, or a secondary colour with an
+    # optional tertiary one.
+    secondary_color: int | None = None
+    tertiary_color: int | None = None
     capture_fields: frozenset[str] = frozenset()
 
 
