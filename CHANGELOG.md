@@ -30,6 +30,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).
 
+## [3.9.2] - 2026-11-30
+
+### Fixed
+
+- A Stoat reply whose body is not valid UTF-8 now raises the same Ferry error as any other unreadable reply, which the calling phases already handle. Before, the raw decoding error got past phases that catch only Ferry errors, such as the join-notice step, and stopped them (#1760).
+
 ## [3.9.1] - 2026-11-30
 
 ### Fixed
