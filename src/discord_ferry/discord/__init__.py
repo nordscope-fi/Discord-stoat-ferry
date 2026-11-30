@@ -50,6 +50,11 @@ __all__ = [
 ]
 
 
+def _hex_colour(value: int | None) -> str:
+    """``#rrggbb`` for a validated extra role colour, or "" when the role has none."""
+    return f"#{value:06x}" if value is not None else ""
+
+
 async def fetch_and_translate_guild_metadata(
     session: aiohttp.ClientSession, token: str, guild_id: str
 ) -> DiscordMetadata:
@@ -94,6 +99,8 @@ async def fetch_and_translate_guild_metadata(
             unicode_emoji=role.unicode_emoji,
             name=role.name,
             color=f"#{role.color:06x}" if role.color > 0 else "",
+            secondary_color=_hex_colour(role.secondary_color),
+            tertiary_color=_hex_colour(role.tertiary_color),
         )
 
     # Build channel metadata (filter user overrides, translate permissions)
