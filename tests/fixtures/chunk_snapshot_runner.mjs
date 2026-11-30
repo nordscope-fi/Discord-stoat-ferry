@@ -267,7 +267,7 @@ async function main([fixture, directory, variant]) {
           && chunk.includes('Single-chunk Full work receives final Full reviews')
           && ship.includes('A single-chunk Full plan has no multipart marker'),
         provider_policy_preserved: [chunk, ship].every(text =>
-          ['zai-glm-5-2', 'qwen3.8-max', 'require_escalated', 'Provider availability does not block',
+          ['gpt-5.6-sol', 'qwen4-max', '--host codex', 'require_escalated', 'Provider availability does not block',
             'all four', 'previously confirmed findings', 'fix diff'].every(term => text.includes(term))),
         adr_indexed: adr.includes('ADR-013') && index.includes('(040-review-chunk-snapshots-before-task-commits.md)'),
       });
@@ -837,7 +837,7 @@ async function main([fixture, directory, variant]) {
       label: variant,
       ensemble: {
         slots: [
-          { slot: 'mistral-vibe', status: variant },
+          { slot: 'codex', status: variant },
           { slot: 'qwen', status: 'valid' },
         ],
       },
@@ -873,6 +873,7 @@ async function main([fixture, directory, variant]) {
       inventedResolution = false,
       failedChecks = false,
       invalidScopedReview = false,
+      scopedSlots = null,
       editResult = false,
     } = {}) => {
       const findingPath = `${evidence}/fixtures/finding-${label}.json`;
@@ -932,9 +933,9 @@ async function main([fixture, directory, variant]) {
         writeFileSync(join(root, scopedPath), JSON.stringify(invalidScopedReview ? {} : {
           mode: 'scoped-fix-review',
           snapshot_digest: chain.chunk1.record.digest_sha256,
-          slots: [
-            { slot: 'mistral-vibe', model: 'zai-glm-5-2', status: 'failed' },
-            { slot: 'qwen', model: 'qwen3.8-max', status: 'interrupted' },
+          slots: scopedSlots ?? [
+            { slot: 'codex', model: 'gpt-5.6-sol', status: 'failed' },
+            { slot: 'qwen', model: 'qwen4-max', status: 'interrupted' },
           ],
         }));
         gate.resolution = {
@@ -986,6 +987,27 @@ async function main([fixture, directory, variant]) {
     const invalidScoped = check('invalid-scoped', {
       resolution: true, invalidScopedReview: true,
     });
+    const oldPairScoped = check('old-pair-scoped', {
+      resolution: true,
+      scopedSlots: [
+        { slot: 'qwen', model: 'qwen4-max', status: 'valid' },
+        { slot: 'mistral-vibe', status: 'valid' },
+      ],
+    });
+    const wrongModelScoped = check('wrong-model-scoped', {
+      resolution: true,
+      scopedSlots: [
+        { slot: 'codex', model: 'gpt-5.5', status: 'valid' },
+        { slot: 'qwen', model: 'qwen4-max', status: 'valid' },
+      ],
+    });
+    const claudeHostScoped = check('claude-host-scoped', {
+      resolution: true,
+      scopedSlots: [
+        { slot: 'claude', model: 'claude-sonnet-5', status: 'valid' },
+        { slot: 'qwen', model: 'qwen4-max', status: 'valid' },
+      ],
+    });
     writeJson({
       authorized_confirmed_blocks: critical.blocked,
       current_rule_confirmed_blocks: ruleAuthorized.blocked,
@@ -997,6 +1019,9 @@ async function main([fixture, directory, variant]) {
       unsafe_command_rejected: unsafe.rejected,
       failed_checks_rejected: failedChecks.rejected,
       invalid_scoped_review_rejected: invalidScoped.rejected,
+      old_pair_scoped_review_rejected: oldPairScoped.rejected,
+      wrong_model_scoped_review_rejected: wrongModelScoped.rejected,
+      claude_host_scoped_review_passes: !claudeHostScoped.blocked && !claudeHostScoped.rejected,
     });
     return;
   }

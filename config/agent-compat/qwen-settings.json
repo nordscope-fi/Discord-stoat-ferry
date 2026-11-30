@@ -177,8 +177,8 @@
   "modelProviders": {
     "openai": [
       {
-        "id": "qwen3.8-max",
-        "name": "QwenCloud qwen3.8-max",
+        "id": "qwen4-max",
+        "name": "QwenCloud qwen4-max",
         "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
         "envKey": "BAILIAN_TOKEN_PLAN_API_KEY",
         "generationConfig": {
@@ -202,7 +202,7 @@
     }
   },
   "model": {
-    "name": "qwen3.8-max",
+    "name": "qwen4-max",
     "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
   },
   "fastModel": "qwen3.6-flash",

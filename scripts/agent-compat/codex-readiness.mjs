@@ -26,7 +26,7 @@ import { buildReviewPrompt } from './review-contract.mjs';
 import { codexChatCommand } from './plain-english-contract.mjs';
 import { runQwenReview } from './qwen-review.mjs';
 import { authorizeVerificationCommand } from './review-verification.mjs';
-import { runVibeReview } from './vibe-review.mjs';
+import { runCodexReview } from './codex-review.mjs';
 
 export function readinessRecord(
   id,
@@ -192,7 +192,6 @@ function hasReviewBoundary(source) {
   const normalized = source.split(/\s+/u).join(' ').toLowerCase();
   return [
     'intrinsically authorizes each new required payload',
-    'fixed vibe and qwen destinations',
     'excludes optional providers',
     'new destinations',
     'live provider collection uses',
@@ -200,6 +199,7 @@ function hasReviewBoundary(source) {
     'never tries the workspace sandbox first',
     'never runs a separate credential login',
     'verdict evaluation stay in the workspace sandbox',
+    'fixed codex and qwen destinations',
   ].every((text) => normalized.includes(text));
 }
 
@@ -717,7 +717,7 @@ export async function runStaticReadiness({
     reason: 'A required cross-host reviewer client is missing',
     remediation: 'Install or repair the Qwen and Claude clients.',
   }, () => {
-    // The Vibe reviewer calls Mistral directly, so it needs no Vibe client.
+    // The Codex slot resolves its own client when it runs, and Qwen calls its API directly.
     const clients = ['qwen', 'claude'];
     if (clients.some((client) => command(client, ['--help'], { cwd: projectRoot }).status !== 0)) {
       throw new Error('reviewer client missing');
@@ -866,7 +866,7 @@ export async function runLiveReadiness({
 export async function runReviewerReadiness({
   root,
   home = process.env.HOME,
-  adapters = { vibe: runVibeReview, qwen: runQwenReview },
+  adapters = { codex: runCodexReview, qwen: runQwenReview },
   now = () => performance.now(),
 }) {
   if (!root || !home) throw new Error('reviewer readiness requires root and home');
@@ -886,19 +886,19 @@ export async function runReviewerReadiness({
   const records = [];
   for (const reviewer of [
     {
-      id: 'vibe-reviewer',
-      adapter: adapters.vibe,
-      slot: 'mistral-vibe',
-      model: 'zai-glm-5-2',
+      id: 'codex-reviewer',
+      adapter: adapters.codex,
+      slot: 'codex',
+      model: 'gpt-5.6-sol',
       prompt: cleanPrompt,
       requiresFinding: false,
-      remediation: 'Repair the Vibe reviewer route or its Proton credential.',
+      remediation: 'Repair the Codex reviewer route or sign in to Codex.',
     },
     {
       id: 'qwen-reviewer',
       adapter: adapters.qwen,
       slot: 'qwen',
-      model: 'qwen3.8-max',
+      model: 'qwen4-max',
       prompt: findingPrompt,
       requiresFinding: true,
       remediation: 'Repair the Qwen reviewer route or its Proton credential.',

@@ -142,8 +142,9 @@ const FAILURE_CLASSES = new Set([
   'request',
 ]);
 const FAILURE_STAGES = new Set([
-  'vibe-credential',
-  'vibe-response',
+  'codex-client',
+  'codex-child',
+  'codex-response',
   'qwen-credential',
   'qwen-response',
   'claude-client',
@@ -152,11 +153,11 @@ const FAILURE_STAGES = new Set([
 ]);
 const TIMEOUT_PHASES = new Set(['connection', 'idle', 'total']);
 const PLAN_MODELS = new Map([
-  ['plan-qwen', 'qwen3.8-max'],
+  ['plan-qwen', 'qwen4-max'],
   ['plan-sonnet', 'claude-sonnet-5'],
 ]);
 const PLAN_REQUESTED_MODELS = new Map([
-  ['plan-qwen', 'qwen3.8-max'],
+  ['plan-qwen', 'qwen4-max'],
   ['plan-sonnet', 'sonnet'],
 ]);
 const PLAN_SLOTS = new Map([
@@ -257,7 +258,7 @@ export function parseJsonText(raw, adapter = 'reviewer') {
 }
 
 // A model asked for JSON may answer with bare JSON, with JSON in a fence, or with
-// prose ahead of a fenced block, which zai-glm-5-2 does often. Return the text to
+// prose ahead of a fenced block, which some reviewer models do. Return the text to
 // parse. Any fence pairs with its own closer, so a quoted code block ahead of the
 // answer cannot swallow it, and a fence boundary needs a real line break, so a
 // fence quoted inside a JSON string never matches. The last block that parses
@@ -679,8 +680,8 @@ function selfTest() {
     sessionId: 'sonnet-timeout', durationMs: 1, status: 'timed_out',
   });
   const validQwen = makeReviewRecord({
-    adapter: 'qwen', slot: 'plan-qwen', requestedModel: 'qwen3.8-max',
-    resolvedModel: 'qwen3.8-max', sessionId: 'qwen-1', durationMs: 1,
+    adapter: 'qwen', slot: 'plan-qwen', requestedModel: 'qwen4-max',
+    resolvedModel: 'qwen4-max', sessionId: 'qwen-1', durationMs: 1,
     status: 'valid', result: clean,
   });
   record('record accepts valid status', validSonnet.status === 'valid');
@@ -696,7 +697,7 @@ function selfTest() {
   let missingReason = false;
   try {
     makeReviewRecord({
-      adapter: 'qwen', slot: 'plan-qwen', requestedModel: 'qwen3.8-max',
+      adapter: 'qwen', slot: 'plan-qwen', requestedModel: 'qwen4-max',
       substitutionFor: 'plan-sonnet', sessionId: 'x', durationMs: 1,
       status: 'valid', result: clean,
     });
@@ -721,8 +722,8 @@ function selfTest() {
     findings: [sampleFinding('important')], summary: 'blocking', confidence: 'high',
   };
   const blockingQwen = makeReviewRecord({
-    adapter: 'qwen', slot: 'plan-qwen', requestedModel: 'qwen3.8-max',
-    resolvedModel: 'qwen3.8-max', sessionId: 'qwen-2', durationMs: 1,
+    adapter: 'qwen', slot: 'plan-qwen', requestedModel: 'qwen4-max',
+    resolvedModel: 'qwen4-max', sessionId: 'qwen-2', durationMs: 1,
     status: 'valid', result: blockingResult,
   });
   record('plan primary route blocks confirmed finding', !evaluatePlanGate(

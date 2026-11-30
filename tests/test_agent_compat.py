@@ -235,7 +235,7 @@ def test_adr_027_records_the_consequential_defaults() -> None:
     assert adr.exists()
     text = adr.read_text()
     normalized = " ".join(text.split()).lower()
-    assert "dispatch fixed `mistral-vibe` and `qwen` slots" in text
+    assert "dispatch fixed `codex` and `qwen` slots" in text
     assert "reviewer availability does not block" in normalized
     assert "codex requests escalated execution on the first attempt" in normalized
     assert "2,097,152 bytes" in text
@@ -243,7 +243,7 @@ def test_adr_027_records_the_consequential_defaults() -> None:
     assert "60-second outer timeout" in text
     assert "Plain-English is a required setup prerequisite" in text
     assert "Every `$df-writing-plans` result" in text
-    assert "qwen3.8-max" in text
+    assert "qwen4-max" in text
     assert "medium reasoning effort" in normalized
     assert "32,768 completion tokens" in normalized
     assert "60-second connection deadline" in normalized
@@ -783,7 +783,7 @@ def test_agents_names_tested_mcp_calls_and_review_quorum() -> None:
     assert "codex requests escalated execution on the first attempt" in normalized
     assert "intrinsically authorizes" in normalized
     assert "each new required payload" in normalized
-    assert "fixed vibe and qwen" in normalized
+    assert "fixed codex and qwen destinations" in normalized
     assert "never tries the workspace sandbox first" in normalized
     assert "never runs a separate credential login" in normalized
     assert "verdict evaluation stay in the workspace sandbox" in normalized
@@ -1463,9 +1463,9 @@ def test_qwen_template_pins_models_without_an_inline_credential() -> None:
     encoded = json.dumps(template)
     assert "env" not in template
     assert "sk-" not in encoded
-    assert template["model"]["name"] == "qwen3.8-max"
+    assert template["model"]["name"] == "qwen4-max"
     providers = {item["id"]: item for item in template["modelProviders"]["openai"]}
-    assert providers["qwen3.8-max"]["envKey"] == "BAILIAN_TOKEN_PLAN_API_KEY"
+    assert providers["qwen4-max"]["envKey"] == "BAILIAN_TOKEN_PLAN_API_KEY"
     assert providers["qwen3.6-flash"]["envKey"] == "BAILIAN_TOKEN_PLAN_API_KEY"
 
 
@@ -2878,7 +2878,7 @@ def test_live_readiness_keeps_failures_on_their_named_record(
     assert [(record["id"], record["status"]) for record in changed] == [(record_id, status)]
 
 
-def test_reviewer_readiness_names_vibe_and_qwen_without_claude() -> None:
+def test_reviewer_readiness_names_codex_and_qwen_without_claude() -> None:
     result = _run(
         "node",
         "tests/fixtures/agent_compat_runner.mjs",
@@ -2889,10 +2889,10 @@ def test_reviewer_readiness_names_vibe_and_qwen_without_claude() -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     records = {record["id"]: record for record in report["records"]}
-    assert set(records) == {"vibe-reviewer", "qwen-reviewer"}
-    assert records["vibe-reviewer"]["details"] == {"model": "zai-glm-5-2"}
-    assert records["qwen-reviewer"]["details"] == {"model": "qwen3.8-max"}
-    assert report["calls"] == {"vibe": 1, "qwen": 1}
+    assert set(records) == {"codex-reviewer", "qwen-reviewer"}
+    assert records["codex-reviewer"]["details"] == {"model": "gpt-5.6-sol"}
+    assert records["qwen-reviewer"]["details"] == {"model": "qwen4-max"}
+    assert report["calls"] == {"codex": 1, "qwen": 1}
     assert "sonnet" not in result.stdout.lower()
     assert "claude" not in result.stdout.lower()
 
@@ -2900,7 +2900,7 @@ def test_reviewer_readiness_names_vibe_and_qwen_without_claude() -> None:
 @pytest.mark.parametrize(
     ("fixture", "failed_id"),
     [
-        ("vibe-fails", "vibe-reviewer"),
+        ("codex-fails", "codex-reviewer"),
         ("qwen-fails", "qwen-reviewer"),
         ("qwen-wrong-model", "qwen-reviewer"),
         ("qwen-empty", "qwen-reviewer"),
@@ -2923,7 +2923,7 @@ def test_reviewer_readiness_scopes_value_free_failures(
     assert result.returncode == 1
     assert [record["id"] for record in changed] == [failed_id]
     assert changed[0]["details"] == {"reason": "Exact reviewer probe failed"}
-    assert report["calls"] == {"vibe": 1, "qwen": 1}
+    assert report["calls"] == {"codex": 1, "qwen": 1}
     assert "FERRY_COMMAND_CANARY" not in result.stdout + result.stderr
 
 
@@ -3173,12 +3173,12 @@ def test_review_failure_record_validates_only_safe_flat_metadata() -> None:
         assert record["summary"] == ""
         assert record["confidence"] is None
 
-    assert report["vibe"]["status"] == "failed"
-    assert report["vibe"]["failure_class"] == "provider"
-    assert report["vibe"]["failure_stage"] == "vibe-response"
-    assert report["vibe"]["duration_ms"] == 12.5
-    assert report["vibe"]["http_status"] == 503
-    assert report["vibe"]["failure_reason"] is None
+    assert report["codex"]["status"] == "failed"
+    assert report["codex"]["failure_class"] == "provider"
+    assert report["codex"]["failure_stage"] == "codex-response"
+    assert report["codex"]["duration_ms"] == 12.5
+    assert report["codex"]["http_status"] == 503
+    assert report["codex"]["failure_reason"] is None
     assert report["qwen_schema"]["failure_reason"] == "response-unclassified"
     assert report["qwen_timeout"]["status"] == "timed_out"
     assert report["qwen_timeout"]["timeout_phase"] == "idle"
@@ -3288,7 +3288,7 @@ def test_plan_gate_rejects_a_malformed_accepted_finding() -> None:
     accepted = {
         "slot": "plan-qwen",
         "status": "valid",
-        "resolved_model": "qwen3.8-max",
+        "resolved_model": "qwen4-max",
         "session_id": "session",
         "substitution_for": None,
         "summary": "bad",
@@ -3500,11 +3500,12 @@ def test_proton_helper_rejects_a_symbolic_token_before_login(tmp_path: Path) -> 
     }
 
 
-def test_vibe_review_uses_direct_api_and_requires_exact_model() -> None:
-    result = _run("node", "scripts/agent-compat/vibe-review.mjs", "--self-test")
+def test_codex_review_self_test_checks_the_session_model_evidence() -> None:
+    result = _run("node", "scripts/agent-compat/codex-review.mjs", "--self-test")
     assert result.returncode == 0, result.stderr
-    assert "zai-glm-5-2" in result.stderr
-    assert "https://api.mistral.ai/v1/chat/completions" in result.stderr
+    assert "slot accepts the exact model from the session file" in result.stderr
+    assert "slot rejects a different model" in result.stderr
+    assert "slot timeout is canary-safe" in result.stderr
 
 
 def test_reviewer_adapters_select_their_exact_provider_locator() -> None:
@@ -3515,193 +3516,103 @@ def test_reviewer_adapters_select_their_exact_provider_locator() -> None:
         "--json",
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"providers": ["vibe", "qwen"]}
+    assert json.loads(result.stdout) == {"providers": ["qwen"]}
 
 
-def _vibe_review(case: str) -> subprocess.CompletedProcess[str]:
-    return _run("node", "tests/fixtures/agent_compat_runner.mjs", "vibe-review", case, "--json")
+def _codex_review(case: str) -> subprocess.CompletedProcess[str]:
+    return _run("node", "tests/fixtures/agent_compat_runner.mjs", "codex-review", case, "--json")
 
 
-@pytest.mark.parametrize("caller", ["regular", "probe"])
+def test_codex_review_records_the_model_from_the_session_file() -> None:
+    result = _codex_review("valid")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["status"] == "valid"
+    assert report["adapter"] == "codex"
+    assert report["slot"] == "codex"
+    assert report["requested_model"] == "gpt-5.6-sol"
+    assert report["resolved_model"] == "gpt-5.6-sol"
+    assert report["session_id"] == "019e1111-2222-3333-4444-555555555555"
+    assert report["findings"] == 0
+    assert report["timeout_ms"] == 600000
+    assert report["input"] == "fixture prompt"
+    assert report["temp_removed"] is True
+
+
+def test_codex_review_runs_a_read_only_exec_that_keeps_its_session() -> None:
+    report = json.loads(_codex_review("valid").stdout)
+    args = report["args"]
+    assert report["command"] == "/fixture/codex"
+    assert args[:2] == ["exec", "--json"]
+    assert args[args.index("-m") + 1] == "gpt-5.6-sol"
+    assert args[args.index("-c") + 1] == 'model_reasoning_effort="high"'
+    assert args[args.index("-s") + 1] == "read-only"
+    assert "--skip-git-repo-check" in args
+    assert args[args.index("--color") + 1] == "never"
+    assert "--output-schema" in args
+    assert "-o" in args
+    assert "--ephemeral" not in args
+    assert args[-1] == "-"
+
+
+def test_codex_review_uses_the_last_turn_context_of_the_session() -> None:
+    """The fixture session opens with another model, so only the last turn counts."""
+    assert json.loads(_codex_review("valid").stdout)["resolved_model"] == "gpt-5.6-sol"
+
+
 @pytest.mark.parametrize(
-    ("failure", "status", "failure_class", "stage", "http_status", "stderr"),
+    ("case", "stage", "code", "message"),
     [
         (
-            "credential",
-            "failed",
-            "credential",
-            "vibe-credential",
-            None,
-            "Vibe credential retrieval failed",
-        ),
-        ("timeout", "timed_out", "timeout", "vibe-response", None, "Vibe request timed out"),
-        (
-            "schema",
-            "failed",
-            "schema",
-            "vibe-response",
-            None,
-            "Vibe response was invalid (response-json)",
+            "wrong-model",
+            "codex-response",
+            "WRONG_MODEL",
+            "Codex response did not name the expected model",
         ),
         (
-            "wrong-model",
-            "failed",
-            "wrong-model",
-            "vibe-response",
-            None,
-            "Vibe response did not name the expected model",
+            "missing-session",
+            "codex-response",
+            "WRONG_MODEL",
+            "Codex response did not name the expected model",
         ),
-        ("http", "failed", "provider", "vibe-response", 503, "Vibe request failed with HTTP 503"),
-        ("unknown", "failed", "unknown", "vibe-response", None, "Vibe request failed"),
+        (
+            "no-thread",
+            "codex-response",
+            "WRONG_MODEL",
+            "Codex response did not name the expected model",
+        ),
+        (
+            "writable-sandbox",
+            "codex-response",
+            "INVALID_SCHEMA",
+            "Codex response was invalid",
+        ),
+        (
+            "invalid-findings",
+            "codex-response",
+            "INVALID_SCHEMA",
+            "Codex response was invalid",
+        ),
+        ("canary-reply", "codex-response", "INVALID_SCHEMA", "Codex response was invalid"),
+        ("timeout", "codex-child", "ETIMEDOUT", "Codex child timed out"),
+        ("child-failure", "codex-child", None, "Codex child failed"),
     ],
 )
-def test_vibe_direct_failure_crosses_adapter_and_command_catch(
-    caller: str,
-    failure: str,
-    status: str,
-    failure_class: str,
+def test_codex_review_failures_have_fixed_safe_messages(
+    case: str,
     stage: str,
-    http_status: int | None,
-    stderr: str,
+    code: str | None,
+    message: str,
 ) -> None:
-    result = _run(
-        "node",
-        "tests/fixtures/agent_compat_runner.mjs",
-        "vibe-direct-command",
-        f"{caller}-{failure}",
-        "--json",
-    )
-    assert result.returncode == 0, result.stderr
+    result = _codex_review(case)
+    assert result.returncode == 1
     report = json.loads(result.stdout)
-    assert report["status"] == 1
-    assert report["calls"] == 1
-    assert report["writes"] == 1
-    assert report["stdout_ends_newline"] is True
-    assert len(report["stdout_lines"]) == 1
-    record = json.loads(report["stdout_lines"][0])
-    assert record["adapter"] == "vibe"
-    assert record["slot"] == "mistral-vibe"
-    assert record["requested_model"] == "zai-glm-5-2"
-    assert record["resolved_model"] is None
-    assert record["session_id"] is None
-    assert record["status"] == status
-    assert record["findings"] == []
-    assert record["summary"] == ""
-    assert record["confidence"] is None
-    assert record["failure_class"] == failure_class
-    assert record["failure_stage"] == stage
-    assert record["http_status"] == http_status
-    assert record["failure_reason"] is None
-    assert "timeout_phase" not in record
-    assert report["stderr"] == f"vibe-review: {stderr}\n"
-    assert report["home_is_preserved"] is True
-    assert report[f"{caller}_prompt_preserved"] is True
-    assert "FERRY_SECRET_CANARY" not in result.stdout + result.stderr
-
-
-@pytest.mark.parametrize("caller", ["regular", "probe"])
-def test_vibe_direct_success_keeps_record_and_prompt(caller: str) -> None:
-    result = _run(
-        "node",
-        "tests/fixtures/agent_compat_runner.mjs",
-        "vibe-direct-command",
-        f"{caller}-valid",
-        "--json",
-    )
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["status"] == 0
-    assert report["calls"] == 1
-    assert report["writes"] == 1
-    assert report["stderr"] == ""
-    assert report["success_bytes_match"] is True
-    assert report["home_is_preserved"] is True
-    assert report[f"{caller}_prompt_preserved"] is True
-    record = json.loads(report["stdout_lines"][0])
-    assert record["status"] == "valid"
-    assert record["resolved_model"] == "zai-glm-5-2"
-    assert record["session_id"] == "vibe-command-fixture"
-    assert "failure_class" not in record
-    assert "FERRY_SECRET_CANARY" not in result.stdout + result.stderr
-
-
-@pytest.mark.parametrize(
-    ("fixture", "status", "calls", "self_tests", "stderr"),
-    [
-        ("self-test", 0, 0, 1, ""),
-        ("unknown-argument", 1, 0, 0, "vibe-review: unknown argument: --unknown\n"),
-        ("empty-input", 1, 0, 0, "vibe-review: vibe-review requires a review payload on stdin\n"),
-    ],
-)
-def test_vibe_pre_attempt_paths_emit_no_failure_record(
-    fixture: str,
-    status: int,
-    calls: int,
-    self_tests: int,
-    stderr: str,
-) -> None:
-    result = _run(
-        "node",
-        "tests/fixtures/agent_compat_runner.mjs",
-        "vibe-direct-command",
-        fixture,
-        "--json",
-    )
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["status"] == status
-    assert report["calls"] == calls
-    assert report["self_tests"] == self_tests
-    assert report["writes"] == 0
-    assert report["stdout_lines"] == []
-    assert report["stderr"] == stderr
-
-
-def test_vibe_final_empty_slot_remains_accepted() -> None:
-    result = _run(
-        "node",
-        "tests/fixtures/agent_compat_runner.mjs",
-        "vibe-direct-command",
-        "final-empty-slot",
-        "--json",
-    )
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["status"] == 0
-    assert report["calls"] == 1
-    assert report["slot"] == ""
-    assert json.loads(report["stdout_lines"][0])["slot"] == ""
-
-
-@pytest.mark.parametrize("outcome", ["valid", "failure"])
-@pytest.mark.parametrize(
-    ("fixture", "expected_writes"),
-    [
-        ("serialize-fails", 0),
-        ("write-throws", 1),
-        ("write-callback-fails", 1),
-        ("write-emits-error", 1),
-        ("partial-write", 1),
-    ],
-)
-def test_vibe_direct_output_failure_is_not_a_provider_retry(
-    outcome: str,
-    fixture: str,
-    expected_writes: int,
-) -> None:
-    result = _run(
-        "node",
-        "tests/fixtures/agent_compat_runner.mjs",
-        "vibe-direct-command",
-        f"{outcome}-{fixture}",
-        "--json",
-    )
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["status"] == 1
-    assert report["calls"] == 1
-    assert report["writes"] == expected_writes
-    assert report["stderr"] == "vibe-review: Vibe review output failed\n"
+    assert report["stage"] == stage
+    assert report["code"] == code
+    assert report["error"] == message
+    assert report["has_duration"] is True
+    assert report["temp_removed"] is True
+    assert report["leaks_canary"] is False
     assert "FERRY_SECRET_CANARY" not in result.stdout + result.stderr
 
 
@@ -3727,150 +3638,6 @@ def _run_broken_stdout_child(command_case: str, fixture: str) -> dict[str, objec
     stderr = process.stderr.read()
     process.stderr.close()
     return {"status": status, "stderr": stderr}
-
-
-@pytest.mark.parametrize("caller", ["regular", "probe"])
-@pytest.mark.parametrize("outcome", ["valid", "failure"])
-def test_vibe_default_stdout_broken_pipe_uses_safe_diagnostic(
-    caller: str,
-    outcome: str,
-) -> None:
-    report = _run_broken_stdout_child(
-        "vibe-direct-command",
-        f"{caller}-delayed-{outcome}",
-    )
-    assert report["status"] == 1
-    assert report["stderr"] == "vibe-review: Vibe review output failed\n"
-    assert "EPIPE" not in report["stderr"]
-    assert "FERRY_SECRET_CANARY" not in json.dumps(report)
-
-
-def test_vibe_review_records_the_model_and_id_the_provider_reported() -> None:
-    result = _vibe_review("valid")
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {
-        "status": "valid",
-        "requested_model": "zai-glm-5-2",
-        "resolved_model": "zai-glm-5-2",
-        "session_id": "cmpl-fixture-1",
-    }
-
-
-def test_vibe_review_rejects_a_reply_with_no_model() -> None:
-    """The Vibe client dropped the model name, which is how #990 recorded an unproven one."""
-    result = _vibe_review("missing-model")
-    assert result.returncode == 1
-    report = json.loads(result.stdout)
-    assert report["classification"] == "wrong-model"
-    assert report["error"] == "Vibe response did not name the expected model"
-
-
-def test_vibe_review_rejects_a_reply_from_another_model() -> None:
-    result = _vibe_review("wrong-model")
-    assert result.returncode == 1
-    report = json.loads(result.stdout)
-    assert report["classification"] == "wrong-model"
-    assert "zai-glm-5-1" not in result.stdout + result.stderr
-
-
-@pytest.mark.parametrize("case", ["tool-call", "tool-call-with-stop"])
-def test_vibe_review_rejects_a_reply_with_tool_calls(case: str) -> None:
-    result = _run("node", "tests/fixtures/agent_compat_runner.mjs", "vibe-review", case)
-    assert result.returncode == 1
-    assert "response-tool-call" in result.stderr
-
-
-@pytest.mark.parametrize(
-    ("case", "reason"),
-    [
-        ("truncated", "response-finish-reason"),
-        ("unreadable-body", "response-body"),
-        ("empty-content", "response-content"),
-    ],
-)
-def test_vibe_review_rejects_an_incomplete_reply(case: str, reason: str) -> None:
-    """A reply cut off at the token cap can still parse, so the finish reason decides."""
-    result = _run("node", "tests/fixtures/agent_compat_runner.mjs", "vibe-review", case)
-    assert result.returncode == 1
-    assert f"Vibe response was invalid ({reason})" in result.stderr
-
-
-def test_vibe_review_reads_the_text_chunks_of_a_structured_reply() -> None:
-    result = _vibe_review("array-content")
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"summary": "from chunks"}
-
-
-def test_vibe_review_sends_one_direct_request_with_the_key_only_in_the_header() -> None:
-    result = _vibe_review("request")
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {
-        "calls": 1,
-        "url": "https://api.mistral.ai/v1/chat/completions",
-        "method": "POST",
-        "model": "zai-glm-5-2",
-        "temperature": 1.0,
-        "max_tokens": 12000,
-        "reasoning_effort": "high",
-        "has_tools": False,
-        "prompt_in_user_message": True,
-        "authorization_is_bearer_key": True,
-        "key_outside_authorization": False,
-    }
-
-
-@pytest.mark.parametrize(
-    ("case", "message"),
-    [
-        ("http-error", "Vibe request failed with HTTP 503"),
-        ("canary-fetch-error", "Vibe request failed"),
-        ("timeout", "Vibe request timed out"),
-    ],
-)
-def test_vibe_review_failures_never_carry_the_key(case: str, message: str) -> None:
-    result = _vibe_review(case)
-    assert result.returncode == 1
-    report = json.loads(result.stdout)
-    assert report["stage"] == "vibe-response"
-    assert report["error"] == message
-    assert "FERRY_KEY_CANARY" not in result.stdout + result.stderr
-
-
-@pytest.mark.parametrize(
-    ("reply", "summary"),
-    [
-        ("prose-before-fence", "prose first"),
-        ("code-block-before-fence", "after a code block"),
-        ("prose-then-quoted-fence", "quotes ``` inside"),
-        ("fence-after-the-answer", "before an example"),
-        ("prose-crlf", "clean"),
-        ("bare-json-quoting-a-fence", "see ```json``` above"),
-    ],
-)
-def test_vibe_review_reads_the_json_from_each_reply_shape(reply: str, summary: str) -> None:
-    """zai-glm-5-2 often writes prose before its fenced JSON, which used to discard the review."""
-    result = _run("node", "tests/fixtures/agent_compat_runner.mjs", "vibe-review", reply, "--json")
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"status": "valid", "summary": summary}
-
-
-def test_vibe_review_still_validates_findings_after_a_prose_preamble() -> None:
-    result = _run(
-        "node",
-        "tests/fixtures/agent_compat_runner.mjs",
-        "vibe-review",
-        "prose-before-invalid-findings",
-    )
-    assert result.returncode == 1
-    assert "Vibe response was invalid (response-findings)" in result.stderr
-
-
-def test_vibe_review_still_rejects_a_reply_with_no_json() -> None:
-    result = _run(
-        "node", "tests/fixtures/agent_compat_runner.mjs", "vibe-review", "prose-without-json"
-    )
-    assert result.returncode == 1
-    assert "Vibe response was invalid (response-json)" in result.stderr
 
 
 def _qwen_direct(fixture: str) -> dict[str, object]:
@@ -3920,7 +3687,7 @@ def test_qwen_direct_failure_crosses_adapter_and_command_catch(
     record = json.loads(stdout_lines[0])
     assert record["adapter"] == "qwen"
     assert record["slot"] == "qwen"
-    assert record["requested_model"] == "qwen3.8-max"
+    assert record["requested_model"] == "qwen4-max"
     assert record["resolved_model"] is None
     assert record["substitution_for"] is None
     assert record["substitution_reason"] is None
@@ -4036,7 +3803,7 @@ def test_qwen_direct_success_keeps_record_and_prompt(caller: str) -> None:
     assert report[f"{caller}_prompt_preserved"] is True
     record = json.loads(report["stdout_lines"][0])
     assert record["status"] == "valid"
-    assert record["resolved_model"] == "qwen3.8-max"
+    assert record["resolved_model"] == "qwen4-max"
     assert record["session_id"] == "qwen-command-fixture"
     assert "failure_class" not in record
     assert "FERRY_SECRET_CANARY" not in json.dumps(report)
@@ -4117,7 +3884,7 @@ def test_qwen_default_stdout_broken_pipe_uses_safe_diagnostic(
 def test_qwen_review_uses_direct_api_and_requires_exact_model() -> None:
     result = _run("node", "scripts/agent-compat/qwen-review.mjs", "--self-test")
     assert result.returncode == 0, result.stderr
-    assert "qwen3.8-max" in result.stderr
+    assert "qwen4-max" in result.stderr
     assert "/chat/completions" in result.stderr
     assert "qwen-ferry" not in result.stderr
 
@@ -4134,7 +3901,7 @@ def test_qwen_review_sends_explicit_stream_contract() -> None:
     assert report["url"].endswith("/chat/completions")
     assert report["authorization_is_bearer"] is True
     assert report["request"] == {
-        "model": "qwen3.8-max",
+        "model": "qwen4-max",
         "stream": True,
         "enable_thinking": True,
         "reasoning_effort": "medium",
@@ -4500,7 +4267,7 @@ def test_qwen_failure_record_keeps_timeout_phase_in_both_routes(phase: str) -> N
     for route, slot in ((report["advisory"], "qwen"), (report["plan"], "plan-qwen")):
         assert route["adapter"] == "qwen-api"
         assert route["slot"] == slot
-        assert route["requested_model"] == "qwen3.8-max"
+        assert route["requested_model"] == "qwen4-max"
         assert route["status"] == "timed_out"
         assert route["failure_class"] == "timeout"
         assert route["failure_stage"] == "qwen-response"
@@ -4509,7 +4276,7 @@ def test_qwen_failure_record_keeps_timeout_phase_in_both_routes(phase: str) -> N
         assert route["failure_reason"] is None
         assert route["timeout_phase"] == phase
     assert report["advisory_route"] == {
-        "policy": "ferry-two-provider-advisory-v2",
+        "policy": "ferry-two-provider-advisory-v3",
         "valid_slots": 1,
         "automatic_sonnet_calls": 0,
         "availability_blocks": False,
@@ -4579,19 +4346,19 @@ def test_provider_failure_reason_shared_builder_preserves_unaffected_record_shap
         "http_status",
         "failure_reason",
     }
-    for name in ("valid_qwen", "valid_vibe", "plan_qwen", "valid_sonnet"):
+    for name in ("valid_qwen", "valid_codex", "plan_qwen", "valid_sonnet"):
         assert set(report[name]) == valid_keys
         assert report[name]["status"] == "valid"
-    for name in ("failed_vibe", "failed_sonnet"):
+    for name in ("failed_codex", "failed_sonnet"):
         assert set(report[name]) == failure_keys
         assert report[name]["status"] == "failed"
         assert "timeout_phase" not in report[name]
-    assert report["failed_vibe"]["failure_class"] == "credential"
-    assert report["failed_vibe"]["failure_stage"] == "vibe-credential"
+    assert report["failed_codex"]["failure_class"] == "credential"
+    assert report["failed_codex"]["failure_stage"] == "codex-child"
     assert report["failed_sonnet"]["failure_class"] == "provider"
     assert report["failed_sonnet"]["failure_stage"] == "claude-child"
     assert report["ensemble"] == {
-        "policy": "ferry-two-provider-advisory-v2",
+        "policy": "ferry-two-provider-advisory-v3",
         "valid_slots": 2,
         "automatic_sonnet_calls": 0,
         "availability_blocks": False,
@@ -4631,10 +4398,10 @@ def test_failure_reason_is_null_outside_qwen_schema_failures() -> None:
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
-    assert report["vibe_schema"]["failure_reason"] is None
+    assert report["codex_schema"]["failure_reason"] is None
     assert report["sonnet_schema"]["failure_reason"] is None
     assert "failure_reason" not in report["qwen_valid"]
-    assert "failure_reason" not in report["vibe_valid"]
+    assert "failure_reason" not in report["codex_valid"]
 
 
 def test_qwen_review_redacts_an_injected_response_and_error() -> None:
@@ -4684,7 +4451,7 @@ def test_claude_review_redacts_an_injected_host_child_failure() -> None:
 
 @pytest.mark.parametrize(
     ("fixture", "valid_slots"),
-    [("both-primary", 2), ("vibe-fails", 1), ("both-fail", 0)],
+    [("both-primary", 2), ("codex-fails", 1), ("both-fail", 0)],
 )
 def test_review_ensemble_records_provider_availability_without_sonnet(
     fixture: str, valid_slots: int
@@ -4701,9 +4468,72 @@ def test_review_ensemble_records_provider_availability_without_sonnet(
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["automatic_sonnet_calls"] == 0
-    assert set(report["slots"]) == {"mistral-vibe", "qwen"}
+    assert set(report["slots"]) == {"codex", "qwen"}
     assert report["valid_slots"] == valid_slots
     assert report["availability_blocks"] is False
+
+
+def _ensemble_host(argument: str) -> dict[str, object]:
+    result = _run(
+        "node",
+        "tests/fixtures/agent_compat_runner.mjs",
+        "ensemble-host",
+        argument,
+        "--json",
+    )
+    assert result.returncode == 0, result.stderr
+    report: dict[str, object] = json.loads(result.stdout)
+    return report
+
+
+def test_review_ensemble_default_host_uses_the_codex_slot() -> None:
+    report = _ensemble_host("default")
+    assert report["policy"] == "ferry-two-provider-advisory-v3"
+    assert report["host"] == "claude"
+    assert report["slots"] == ["codex", "qwen"]
+    assert report["codex_calls"] == 1
+    assert report["sonnet_requests"] == []
+    assert report["valid_slots"] == 2
+
+
+def test_review_ensemble_codex_host_swaps_in_a_recorded_sonnet_slot() -> None:
+    report = _ensemble_host("codex")
+    assert report["host"] == "codex"
+    assert report["slots"] == ["claude", "qwen"]
+    assert report["codex_calls"] == 0
+    assert report["sonnet_requests"] == [{"slot": "claude", "record": True}]
+    claude_slot = report["claude_slot"]
+    assert isinstance(claude_slot, dict)
+    assert claude_slot["adapter"] == "claude"
+    assert claude_slot["requested_model"] == "sonnet"
+    assert claude_slot["resolved_model"] == "claude-sonnet-5"
+    assert report["valid_slots"] == 2
+
+
+def test_review_ensemble_rejects_an_unknown_host() -> None:
+    assert _ensemble_host("qwen")["host"] == "qwen"
+    assert _ensemble_host("default")["unknown_host"] == "host must be claude, codex or qwen"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--host", "vibe"],
+        ["--host", ""],
+        ["--plan", "--plan-id", "p", "--plan-ledger", "l", "--host", "codex"],
+    ],
+)
+def test_review_ensemble_cli_rejects_a_bad_host(argv: list[str]) -> None:
+    result = subprocess.run(
+        [str(NODE_EXECUTABLE), "scripts/agent-compat/review-ensemble.mjs", *argv],
+        cwd=REPO,
+        input="payload",
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    assert "host" in result.stderr
 
 
 def test_review_ensemble_never_calls_the_optional_sonnet_adapter() -> None:
@@ -4720,12 +4550,12 @@ def test_review_ensemble_never_calls_the_optional_sonnet_adapter() -> None:
     assert json.loads(result.stdout)["sonnet_calls"] == 0
 
 
-def test_vibe_credential_failure_crosses_adapter_and_gate_boundaries() -> None:
+def test_codex_credential_failure_crosses_adapter_and_gate_boundaries() -> None:
     result = _run(
         "node",
         "tests/fixtures/agent_compat_runner.mjs",
         "ensemble-boundary",
-        "vibe-credential-fails",
+        "codex-credential-fails",
         "--mode",
         "chunk",
         "--json",
@@ -4733,8 +4563,8 @@ def test_vibe_credential_failure_crosses_adapter_and_gate_boundaries() -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["valid_slots"] == 1
-    assert report["slots"]["mistral-vibe"]["status"] == "failed"
-    assert report["slots"]["mistral-vibe"]["failure_class"] == "credential"
+    assert report["slots"]["codex"]["status"] == "failed"
+    assert report["slots"]["codex"]["failure_class"] == "credential"
     assert report["slots"]["qwen"]["adapter"] == "qwen-api"
     assert "FERRY_SECRET_CANARY" not in result.stdout + result.stderr
 
@@ -5404,9 +5234,9 @@ def test_dual_provider_ship_findings_remain_separate_through_verification() -> N
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
-    assert set(report["slots"]) == {"mistral-vibe", "qwen"}
-    assert report["commands_run"] == ["verify-vibe-slot", "verify-qwen-slot"]
-    assert set(report["verified_findings"]) == {"mistral-vibe", "qwen"}
+    assert set(report["slots"]) == {"codex", "qwen"}
+    assert report["commands_run"] == ["verify-codex-slot", "verify-qwen-slot"]
+    assert set(report["verified_findings"]) == {"codex", "qwen"}
 
 
 def test_confirmed_findings_are_verified_again_after_fixes() -> None:
@@ -5453,7 +5283,7 @@ def test_reviewer_rules_target_only_the_user_runtime(tmp_path: Path) -> None:
     assert set(manifest["files"]) >= {
         "review-contract.mjs",
         "proton-credential.mjs",
-        "vibe-review.mjs",
+        "codex-review.mjs",
         "qwen-review.mjs",
         "claude-review.mjs",
         "review-ensemble.mjs",
@@ -5570,6 +5400,9 @@ def test_chunk_review_uses_full_route_provider_ensemble() -> None:
         "all four authority tests" in normalized
     )
     assert "automatic sonnet" not in normalized
+    assert "Codex on `gpt-5.6-sol` and Qwen on `qwen4-max`" in text
+    assert "--host codex" in text
+    assert "zai-glm-5-2" not in text
 
 
 def test_ship_routes_the_two_provider_ensemble_from_the_final_diff() -> None:
@@ -5599,6 +5432,9 @@ def test_ship_routes_the_two_provider_ensemble_from_the_final_diff() -> None:
     assert "Second Opinion: skipped (unavailable)" not in text
     assert "Co-Authored-By: Claude Sonnet 5 (1M context)" in text
     assert "Co-Authored-By: Claude Opus" not in text
+    assert "Codex on `gpt-5.6-sol` and Qwen on `qwen4-max`" in text
+    assert "--host codex" in text
+    assert "zai-glm-5-2" not in text
 
 
 def test_writing_plans_requires_qwen_before_user_approval() -> None:
@@ -5611,7 +5447,7 @@ def test_writing_plans_requires_qwen_before_user_approval() -> None:
     assert "FERRY_REVIEWER_RUNTIME" in text
     assert "--plan-id" in text
     assert "--plan-ledger" in text
-    assert "qwen3.8-max" in text
+    assert "qwen4-max" in text
     assert "--plan-provider sonnet" in text
     assert "claude-sonnet-5" in text
     assert "--plan-provider opus" not in text
@@ -5651,7 +5487,7 @@ def test_critique_separates_provider_collection_from_local_verification() -> Non
 @pytest.mark.parametrize(
     ("fixture", "slot", "qwen_calls", "sonnet_calls", "model", "owner_calls"),
     [
-        ("qwen-valid", "plan-qwen", 1, 0, "qwen3.8-max", 0),
+        ("qwen-valid", "plan-qwen", 1, 0, "qwen4-max", 0),
         ("sonnet-valid", "plan-sonnet", 0, 1, "claude-sonnet-5", 1),
     ],
 )
@@ -5949,7 +5785,7 @@ def test_plan_gate_ignores_an_inconclusive_finding() -> None:
         "reason": None,
         "minor_findings": [],
         "accepted_slot": "plan-qwen",
-        "accepted_model": "qwen3.8-max",
+        "accepted_model": "qwen4-max",
         "decision_required": False,
         "warning": None,
     }

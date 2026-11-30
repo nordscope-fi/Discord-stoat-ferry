@@ -1548,9 +1548,12 @@ function resolutionIsValid({
       || command.exit_code !== 0
     ))
   ) throw new SnapshotError('fresh checks artifact is not a passing snapshot-bound result');
+  const firstSlotModels = new Map([
+    ['codex', 'gpt-5.6-sol'],
+    ['claude', 'claude-sonnet-5'],
+  ]);
   const expectedProviders = new Map([
-    ['mistral-vibe', 'zai-glm-5-2'],
-    ['qwen', 'qwen3.8-max'],
+    ['qwen', 'qwen4-max'],
   ]);
   const advisoryStatuses = new Set(['valid', 'failed', 'timed_out', 'interrupted']);
   if (
@@ -1558,13 +1561,15 @@ function resolutionIsValid({
     || scopedReview.mode !== 'scoped-fix-review'
     || scopedReview.snapshot_digest !== snapshot.digest_sha256
     || !Array.isArray(scopedReview.slots)
-    || scopedReview.slots.length !== expectedProviders.size
+    || scopedReview.slots.length !== 2
     || scopedReview.slots.some(slot => (
       !isObject(slot)
-      || expectedProviders.get(slot.slot) !== slot.model
+      || typeof slot.model !== 'string'
+      || (expectedProviders.get(slot.slot) ?? firstSlotModels.get(slot.slot)) !== slot.model
       || !advisoryStatuses.has(slot.status)
     ))
-    || new Set(scopedReview.slots.map(slot => slot.slot)).size !== expectedProviders.size
+    || new Set(scopedReview.slots.map(slot => slot.slot)).size !== 2
+    || scopedReview.slots.filter(slot => slot.slot === 'qwen').length !== 1
   ) throw new SnapshotError('scoped review artifact does not preserve the fixed provider contract');
   const computed = commandAuthorization.authorized
     ? classifyVerification(finding, fixedResult, commandAuthorization)

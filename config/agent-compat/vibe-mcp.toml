@@ -30,5 +30,5 @@ args = ["__DATA_HOME__/discord-ferry/reviewer-runtime/current/context7-mcp.mjs"]
 # No second-opinion for Vibe. Vibe runs on Mistral, so asking Mistral
 # for a second opinion from within Mistral is circular.
 # No active_model pin here: the user's ~/.vibe/config.toml owns the model
-# choice (AGENTS.md Cognitive Tiering). The review adapter (vibe-review.mjs)
-# does not use this client: it calls Mistral directly with its own pinned model.
+# choice (AGENTS.md Cognitive Tiering). Vibe is no longer a
+# reviewer slot (review-ensemble.mjs uses Codex and Qwen).

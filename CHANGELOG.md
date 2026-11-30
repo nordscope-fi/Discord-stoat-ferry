@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- Full-route code reviews now use Codex (`gpt-5.6-sol`) and Qwen 4 Max (`qwen4-max`) as their two outside reviewers, because the Vibe reviewer model stops being reachable on 2026-12-01. When a build runs on Codex, Claude Sonnet takes the Codex slot so no tool reviews its own work. The Codex reviewer proves its model from Codex's own session record, and plan reviews also move to `qwen4-max` (#1775).
 - Run the test suite in parallel by default, which cuts a full local run from about 18 minutes to a few; pass `-n 0` for a serial run (#1454).
 - Six tests that sat through real Stoat slowmode, retry and circuit-breaker pauses now record each wait instead, and still check the delay the code asked for (#1454).
 - A new test catches a repair that forgets to clear a recreated channel's stale high-water mark; the existing test could not, because a successful resend rewrites it (#1454).

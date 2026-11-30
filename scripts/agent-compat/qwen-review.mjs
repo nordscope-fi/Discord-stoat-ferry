@@ -17,7 +17,7 @@ import {
 
 export { QWEN_SCHEMA_FAILURE_REASONS };
 
-export const QWEN_MODEL = 'qwen3.8-max';
+export const QWEN_MODEL = 'qwen4-max';
 export const QWEN_URL =
   'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions';
 export const QWEN_COMPLETION_TOKENS = 32768;
@@ -416,7 +416,7 @@ function cleanBody(text = JSON.stringify({
 async function selfTest() {
   const checks = [];
   const record = (name, ok) => checks.push({ name, ok });
-  record('model is qwen3.8-max', QWEN_MODEL === 'qwen3.8-max');
+  record('model is qwen4-max', QWEN_MODEL === 'qwen4-max');
   record('endpoint contains /chat/completions', QWEN_URL.endsWith('/chat/completions'));
   record('stream limit sits below the total deadline',
     QWEN_DEADLINES.streamMs > 303000 && QWEN_DEADLINES.streamMs < QWEN_DEADLINES.totalMs);
