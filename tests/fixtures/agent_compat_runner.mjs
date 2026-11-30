@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { dispatchCodexPreTool } from '../../scripts/agent-compat/codex-hook-adapter.mjs';
 import {
@@ -1479,6 +1479,9 @@ switch (mode) {
         args: call.args,
         input: call.options.input,
         timeout_ms: call.options.timeoutMs,
+        cwd_is_temp: typeof call.options.cwd === 'string'
+          && call.options.cwd !== process.cwd()
+          && call.options.cwd === dirname(call.args[call.args.indexOf('-o') + 1]),
         temp_removed: temporaryFiles.every((file) => !existsSync(file)),
       });
     } catch (error) {
