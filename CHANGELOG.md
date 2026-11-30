@@ -8,7 +8,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- `ferry probe` no longer says webhook attachment sends would fail. Default webhook permissions lack file uploads, but a webhook edit that sends its name with permissions including them makes attachments work (#1251).
 - Full-route code reviews now use Codex (`gpt-5.6-sol`) and Qwen 4 Max (`qwen4-max`) as their two outside reviewers, because the Vibe reviewer model stops being reachable on 2026-12-01. When a build runs on Codex, Claude Sonnet takes the Codex slot so no tool reviews its own work. The Codex reviewer proves its model from Codex's own session record, and plan reviews also move to `qwen4-max` (#1775).
 - Run the test suite in parallel by default, which cuts a full local run from about 18 minutes to a few; pass `-n 0` for a serial run (#1454).
 - Six tests that sat through real Stoat slowmode, retry and circuit-breaker pauses now record each wait instead, and still check the delay the code asked for (#1454).
@@ -31,6 +30,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).
+
+## [3.10.1] - 2026-11-30
+
+### Fixed
+
+- `ferry probe` no longer says webhook attachment sends would fail. Default webhook permissions lack file uploads, but a webhook edit that sends its name with permissions including them makes attachments work (#1251).
 
 ## [3.10.0] - 2026-11-30
 
