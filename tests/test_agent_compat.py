@@ -3308,6 +3308,84 @@ def test_plan_gate_rejects_a_malformed_accepted_finding() -> None:
     assert json.loads(result.stdout)["ready"] is False
 
 
+def _plan_gate_record(findings: list[dict[str, object]], summary: str) -> dict[str, object]:
+    return {
+        "slot": "plan-qwen",
+        "status": "valid",
+        "requested_model": "qwen4-max",
+        "resolved_model": "qwen4-max",
+        "session_id": "session",
+        "substitution_for": None,
+        "substitution_reason": None,
+        "summary": summary,
+        "confidence": "high",
+        "findings": findings,
+    }
+
+
+def _plan_gate_critical_finding() -> dict[str, object]:
+    return {
+        "severity": "critical",
+        "category": "correctness",
+        "file": "docs/plan.md",
+        "line": None,
+        "description": "bad",
+        "suggestion": "fix",
+        "verification": {
+            "command": "true",
+            "confirms_if": {"exit_code": 0, "stdout_contains": "x", "stdout_excludes": None},
+            "refutes_if": {"exit_code": 1, "stdout_contains": None, "stdout_excludes": None},
+        },
+    }
+
+
+def _evaluate_plan_route(
+    accepted: dict[str, object], attempt: dict[str, object], verdicts: list[str]
+) -> dict[str, object]:
+    input_sha256 = "b" * 64
+    route = {
+        "selected_provider": "qwen",
+        "accepted": accepted,
+        "attempts": [attempt],
+        "input_sha256": input_sha256,
+        "automatic_sonnet_calls": 0,
+        "owner_selected_sonnet_calls": 0,
+    }
+    result = _run(
+        "node",
+        "scripts/agent-compat/review-contract.mjs",
+        "--evaluate-plan-record",
+        json.dumps(route),
+        json.dumps(verdicts),
+        input_sha256,
+    )
+    decision: dict[str, object] = json.loads(result.stdout)
+    return decision
+
+
+def test_plan_gate_accepts_an_accepted_copy_identical_to_the_attempt() -> None:
+    attempt = _plan_gate_record([], "clean")
+    assert _evaluate_plan_route(json.loads(json.dumps(attempt)), attempt, [])["ready"] is True
+
+
+def test_plan_gate_rejects_an_accepted_copy_with_an_edited_summary() -> None:
+    attempt = _plan_gate_record([], "clean")
+    accepted = _plan_gate_record([], "edited")
+    assert _evaluate_plan_route(accepted, attempt, []) == {
+        "ready": False,
+        "reason": "invalid plan review route",
+        "minor_findings": [],
+    }
+
+
+def test_plan_gate_rejects_an_accepted_copy_that_dropped_a_critical_finding() -> None:
+    attempt = _plan_gate_record([_plan_gate_critical_finding()], "blocking")
+    accepted = _plan_gate_record([], "blocking")
+    decision = _evaluate_plan_route(accepted, attempt, [])
+    assert decision["ready"] is False
+    assert decision["reason"] == "invalid plan review route"
+
+
 def test_plan_gate_rejects_a_route_for_different_plan_content() -> None:
     result = _run(
         "node",
