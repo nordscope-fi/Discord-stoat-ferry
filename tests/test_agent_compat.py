@@ -5520,6 +5520,19 @@ def test_ship_routes_the_two_provider_ensemble_from_the_final_diff() -> None:
     assert "zai-glm-5-2" not in text
 
 
+def test_ship_sends_bounded_reviews_to_a_different_model_family() -> None:
+    """Bounded ships are reviewed by Codex, or by Claude on the Codex host (ADR-050)."""
+    skill = REPO / ".claude/skills/df-ship/SKILL.md"
+    if not skill.exists():
+        pytest.skip("snapshot-backed instruction layer is absent in CI")
+    text = skill.read_text()
+    normalized = " ".join(text.split()).lower()
+    assert "node scripts/agent-compat/codex-review.mjs --mode whole-branch" in text
+    assert "scripts/agent-compat/claude-review.mjs" in text
+    assert "adr-050" in normalized
+    assert "do not fall back to a subagent of the same family or to self-review" in normalized
+
+
 def test_writing_plans_requires_qwen_before_user_approval() -> None:
     skill = REPO / ".claude/skills/df-writing-plans/SKILL.md"
     if not skill.exists():
