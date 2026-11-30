@@ -258,6 +258,21 @@ Permission requirements:
 
 ---
 
+## Role Colour
+
+`PATCH /servers/{id}/roles/{role_id}` takes a `colour` string of 1 to 128 characters that must match
+Stoat's `RE_COLOUR`. It accepts a hex colour such as `#112233` and a CSS gradient such as
+`linear-gradient(90deg, #112233, #445566)`. Ferry sends a gradient for a Discord gradient or
+holographic role, and the flat `#rrggbb` when Stoat refuses it (#1247). An integer colour is refused
+with 422, which is why Ferry sends a string (#1183).
+
+Source, read at `stoatchat/stoatchat` commit `bd2417cd5306a7f7f4b76eefd4d25475f4733a3f`: the length
+rule is on `DataEditRole.colour` in `crates/core/models/src/v0/servers.rs`, and `RE_COLOUR` is in
+`crates/core/models/src/v0/server_members.rs`. A three-colour string is 49 characters. A local Stoat
+accepted a gradient with 200 (gap analysis finding C2).
+
+---
+
 ## Autumn File Uploads
 
 Autumn is the Stoat media server. It cannot fetch URLs, so **you must download the file locally first,
