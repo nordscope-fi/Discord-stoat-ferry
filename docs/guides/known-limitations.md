@@ -86,6 +86,7 @@ These limitations affect message metadata and server history.
 | Audit logs | Not migrated | None |
 | Pin order | Pins are restored, but their display order may differ from Discord | None |
 | Author pictures | Each message shows its author's current Discord picture, linked from Discord's own picture servers. Looking a picture up needs a Discord token. When an author has no Discord picture, the token is rejected, or the token cannot look up other users, their messages show the migrating account's own picture instead. Ferry does not upload pictures to Stoat, because Stoat deletes an uploaded file that no message or profile uses after one hour. Messages from migrations made before this change are not changed. | Pass a Discord token, and read the "Author Pictures" section of the migration report to see why an author has none |
+| Gradient and holographic role colours | With a Discord token, a role that uses Discord's gradient or holographic colour is sent to Stoat as a left-to-right gradient of the same colours. Holographic is Discord's fixed three colours, drawn still, not animated. If Stoat refuses the gradient, the role gets its single flat colour instead and the report's "Role Colours" section counts it. Without a Discord token, Ferry reads one colour per role. Blueprints keep one flat colour per role. | Pass a Discord token, and read the "Role Colours" section of the migration report |
 
 ---
 
@@ -110,6 +111,7 @@ These limitations affect use cases involving large servers or non-standard expor
 |------------|--------|------------|
 | New messages only | Incremental detects messages *added* after the last run. Messages that were **edited or deleted** on Discord in the meantime are not updated on Stoat. | None; full edit/delete sync is out of scope |
 | Failed messages | Messages that failed to send in a previous run are re-sent automatically by the next `--incremental` run. | None needed; this is automatic |
+| Gradient role colours of an older migration | An `--incremental` run over a migration made by Ferry 3.9.2 or earlier does not give a role that already exists a gradient, because roles Ferry has finished are skipped. | None for those roles. A new migration of the same server gets the gradients |
 
 ---
 
@@ -198,6 +200,10 @@ is re-fetched from Discord and re-uploaded. Rank is the exception: the per-role 
 so a full `--incremental` re-run restores position. With no Discord metadata (no token at migration
 time, or the role absent from it) colour, hoist and icon cannot be restored either, and repair
 records a warning naming the role.
+
+**Repair gives a gradient only to a role it recreates.** A recreated role gets the same gradient a
+migration would send, from the saved Discord metadata. Repair does not revisit a role that still
+exists, so a role migrated before 3.10.0 keeps its single colour.
 
 **Repair never renames anything.** A renamed channel, role or category is reported by the check as a
 warning and left alone, because a rename almost always means you made it.
