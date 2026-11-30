@@ -1927,6 +1927,22 @@ async def test_non_json_201_clear_error(mock_aiohttp: aioresponses) -> None:  # 
     assert "text/html" in str(exc.value)
 
 
+async def test_invalid_utf8_200_is_a_migration_error(mock_aiohttp: aioresponses) -> None:
+    """A 200 body that is not valid UTF-8 is reported like any other unreadable reply (#1760).
+
+    Before, the raw UnicodeDecodeError escaped, so a phase that catches MigrationError stopped.
+    """
+    mock_aiohttp.get(
+        f"{BASE_URL}/servers/srv1", status=200, body=b"\xff", content_type="application/json"
+    )
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(MigrationError) as exc:
+            await api_fetch_server(session, BASE_URL, TOKEN, "srv1")
+    assert not isinstance(exc.value, UnicodeDecodeError)
+    assert "application/json" in str(exc.value)
+    assert _circuit_state.consecutive_failures == 0
+
+
 async def test_json_200_unaffected(mock_aiohttp: aioresponses) -> None:  # SC-12
     mock_aiohttp.get(f"{BASE_URL}/servers/srv1", payload={"_id": "srv1", "name": "OK"})
     async with aiohttp.ClientSession() as session:

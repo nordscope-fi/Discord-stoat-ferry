@@ -491,8 +491,8 @@ async def _api_request_inner(
                                 disposition="uncertain",
                                 http_status=resp.status,
                             ) from None
-                        if isinstance(exc, UnicodeDecodeError):
-                            raise
+                        # A body that is not valid UTF-8 is unreadable like any other, so it
+                        # becomes a MigrationError that phases already catch (#1760).
                         raise MigrationError(
                             f"Unexpected non-JSON {resp.status} response "
                             f"(content-type: {resp.content_type})"
