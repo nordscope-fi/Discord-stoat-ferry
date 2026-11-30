@@ -6389,6 +6389,360 @@ async def test_invalid_colour_does_not_block_hoist(
     assert "r1" in state.roles_finalized
 
 
+_GRADIENT = "linear-gradient(90deg, #112233, #445566)"
+
+
+def _colour_meta(**role_meta: RoleMeta) -> DiscordMetadata:
+    """Saved Discord metadata holding only role attributes, keyed by Discord role id."""
+    return DiscordMetadata(
+        guild_id="111",
+        fetched_at="t",
+        server_default_permissions=0,
+        role_permissions={},
+        channel_metadata={},
+        role_metadata=dict(role_meta),
+    )
+
+
+def _gradient_role_meta(name: str = "Admin") -> RoleMeta:
+    return RoleMeta(name=name, color="#112233", secondary_color="#445566")
+
+
+def _colour_bodies(bodies: list[dict[str, object]]) -> list[object]:
+    """The `colour` of every role PATCH that set one (the hoist PATCH is left out)."""
+    return [body["colour"] for body in bodies if "colour" in body]
+
+
+def _colour_warning_types(state: MigrationState) -> list[str]:
+    return [
+        w["type"]
+        for w in state.warnings
+        if w["type"] in {"role_colour_failed", "role_gradient_refused"}
+    ]
+
+
+async def _run_colour_roles(
+    tmp_path: Path,
+    replies: list[tuple[int, str]],
+    *,
+    role: DCERole,
+    meta: DiscordMetadata | None = None,
+    state: MigrationState | None = None,
+) -> tuple[MigrationState, list[dict[str, object]]]:
+    """Run the roles phase for role r1, already mapped to ``stoat-r1`` and not finalized.
+
+    ``replies`` is a (status, body) pair per PATCH to that role, in order; the last pair
+    repeats. Returns the state and every PATCH body sent. ``meta`` is saved first, or the
+    metadata file already in ``tmp_path`` is used.
+    """
+    config = _make_config(tmp_path)
+    state = state or MigrationState(stoat_server_id="srv1", role_map={"r1": "stoat-r1"})
+    exports = [_make_export(messages=[_make_message("m1", roles=[role])])]
+    if meta is not None:
+        save_discord_metadata(meta, tmp_path)
+    bodies: list[dict[str, object]] = []
+
+    def reply_with(status: int, body: str):  # type: ignore[no-untyped-def]
+        def callback(url, **kwargs):  # type: ignore[no-untyped-def]
+            bodies.append(kwargs.get("json", {}))
+            return CallbackResult(status=status, body=body)
+
+        return callback
+
+    with (
+        aioresponses() as m,
+        patch("discord_ferry.migrator.api.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        m.get(f"{STOAT_URL}/", payload={}, repeat=True)
+        m.put(_DEFAULT_PERMISSIONS_URL, payload={}, repeat=True)
+        m.put(f"{STOAT_URL}/servers/srv1/permissions/stoat-r1", payload={}, repeat=True)
+        for index, (status, body) in enumerate(replies):
+            m.patch(
+                f"{STOAT_URL}/servers/srv1/roles/stoat-r1",
+                callback=reply_with(status, body),
+                repeat=index == len(replies) - 1,
+            )
+        await run_roles(config, state, exports, lambda event: None)
+    return state, bodies
+
+
+_ADMIN = DCERole(id="r1", name="Admin", color="#112233")
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_a_gradient_role_is_sent_its_gradient(tmp_path: Path) -> None:
+    """SC-6.1 (#1247)."""
+    state, bodies = await _run_colour_roles(
+        tmp_path, [(200, "{}")], role=_ADMIN, meta=_colour_meta(r1=_gradient_role_meta())
+    )
+    assert _colour_bodies(bodies) == [_GRADIENT]
+    assert state.role_colour_outcomes == {"r1": "gradient"}
+    assert _colour_warning_types(state) == []
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_a_refused_gradient_falls_back_to_the_flat_colour(tmp_path: Path) -> None:
+    """SC-6.2 (#1247): one more edit sends the flat colour, one warning names the role."""
+    state, bodies = await _run_colour_roles(
+        tmp_path,
+        [(422, '{"type":"InvalidOperation"}'), (200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=_gradient_role_meta()),
+    )
+    assert _colour_bodies(bodies) == [_GRADIENT, "#112233"]
+    assert _colour_warning_types(state) == ["role_gradient_refused"]
+    [warning] = [w for w in state.warnings if w["type"] == "role_gradient_refused"]
+    assert warning["message"] == (
+        "Stoat refused the gradient colour for role 'Admin'. The flat colour was sent instead."
+    )
+    assert state.role_colour_outcomes == {"r1": "gradient_refused"}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_a_transient_failure_is_not_called_a_refusal(tmp_path: Path) -> None:
+    """SC-6.3 (#1247): three 502 replies end the gradient edit; no flat edit, no outcome."""
+    state, bodies = await _run_colour_roles(
+        tmp_path,
+        [(502, "Bad Gateway")] * 3 + [(200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=_gradient_role_meta()),
+    )
+    assert "#112233" not in _colour_bodies(bodies)
+    assert set(_colour_bodies(bodies)) == {_GRADIENT}
+    assert _colour_warning_types(state) == ["role_colour_failed"]
+    assert state.role_colour_outcomes == {}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_both_colour_edits_refused(tmp_path: Path) -> None:
+    """SC-6.4 (#1247): the role ends uncoloured, so only the existing failure warning is
+    recorded, and no outcome: the report must not count it as fallen back to flat."""
+    state, bodies = await _run_colour_roles(
+        tmp_path,
+        [(422, "no gradient"), (422, "no flat"), (200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=_gradient_role_meta()),
+    )
+    assert _colour_bodies(bodies) == [_GRADIENT, "#112233"]
+    assert _colour_warning_types(state) == ["role_colour_failed"]
+    assert state.role_colour_outcomes == {}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_a_refused_gradient_then_a_failed_flat_edit_records_no_outcome(
+    tmp_path: Path,
+) -> None:
+    """#1247 whole-change review: a refusal, then a flat edit that fails for another reason
+    (three 502 replies), leaves the role uncoloured and records nothing as fallen back."""
+    state, bodies = await _run_colour_roles(
+        tmp_path,
+        [(400, "no gradient")] + [(502, "Bad Gateway")] * 3 + [(200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=_gradient_role_meta()),
+    )
+    assert _colour_bodies(bodies)[:2] == [_GRADIENT, "#112233"]
+    assert _colour_warning_types(state) == ["role_colour_failed"]
+    assert state.role_colour_outcomes == {}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_a_resumed_role_whose_colour_now_fails_loses_its_old_outcome(
+    tmp_path: Path,
+) -> None:
+    """#1247 whole-change review: an unfinished role carries an outcome from an interrupted
+    run; when both edits now fail, that outcome is cleared, so the report cannot count it."""
+    prior = MigrationState(
+        stoat_server_id="srv1",
+        role_map={"r1": "stoat-r1"},
+        role_colour_outcomes={"r1": "gradient_refused"},
+    )
+    state, _ = await _run_colour_roles(
+        tmp_path,
+        [(422, "no gradient"), (422, "no flat"), (200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=_gradient_role_meta()),
+        state=prior,
+    )
+    assert _colour_warning_types(state) == ["role_colour_failed"]
+    assert state.role_colour_outcomes == {}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+@pytest.mark.parametrize("with_metadata", [True, False])
+async def test_a_flat_role_is_sent_what_3_9_2_sent(tmp_path: Path, with_metadata: bool) -> None:
+    """SC-6.5 (#1247): a flat role, or a run with no Discord token, sends one `#rrggbb`."""
+    meta = _colour_meta(r1=RoleMeta(name="Admin", color="#112233")) if with_metadata else None
+    state, bodies = await _run_colour_roles(tmp_path, [(200, "{}")], role=_ADMIN, meta=meta)
+    assert _colour_bodies(bodies) == ["#112233"]
+    assert state.role_colour_outcomes == {}
+    assert _colour_warning_types(state) == []
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_the_warning_holds_no_stoat_reply(tmp_path: Path) -> None:
+    """SC-6.6 (#1247): the reply text never reaches a warning or the report."""
+    from discord_ferry.reporter import generate_report
+
+    state, _ = await _run_colour_roles(
+        tmp_path,
+        [(422, "SECRET-BODY-MARKER"), (200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=_gradient_role_meta()),
+    )
+    assert not any("SECRET-BODY-MARKER" in w["message"] for w in state.warnings)
+    report = generate_report(_make_config(tmp_path), state, [_make_export()])
+    assert "SECRET-BODY-MARKER" not in json.dumps(report)
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator")
+async def test_a_gradient_that_fails_the_rule_check_sends_the_flat_colour_directly(
+    tmp_path: Path,
+) -> None:
+    """Design, fallback bullet 4: a built string Ferry's own check rejects is never sent.
+
+    `#1_0` parses as an int (underscores are allowed by int()), so the colour block runs,
+    but the built gradient contains `_`, which Stoat's rule does not accept.
+    """
+    state, bodies = await _run_colour_roles(
+        tmp_path,
+        [(200, "{}")],
+        role=_ADMIN,
+        meta=_colour_meta(r1=RoleMeta(name="Admin", color="#1_0", secondary_color="#445566")),
+    )
+    assert _colour_bodies(bodies) == ["#1_0"]
+    assert _colour_warning_types(state) == ["role_gradient_refused"]
+    assert state.role_colour_outcomes == {"r1": "gradient_refused"}
+
+
+async def test_a_dry_run_sends_nothing_and_records_nothing(tmp_path: Path) -> None:
+    """SC-6.9 (#1247): run_roles returns after mapping the roles, before any Stoat edit.
+
+    With saved Discord metadata the phase first reads Stoat's root for the role limit, a
+    read that predates #1247. The test pins that it is the ONLY request, so a gradient
+    PATCH (or any other write) in a dry run fails here.
+    """
+    config = _make_config(tmp_path, dry_run=True)
+    state = MigrationState(stoat_server_id="srv1")
+    save_discord_metadata(_colour_meta(r1=_gradient_role_meta()), tmp_path)
+    exports = [_make_export(messages=[_make_message("m1", roles=[_ADMIN])])]
+    with aioresponses() as m:
+        m.get(f"{STOAT_URL}/", payload={}, repeat=True)
+        await run_roles(config, state, exports, lambda event: None)
+        assert [method for method, _ in m.requests] == ["GET"]
+    assert state.role_colour_outcomes == {}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator", "role_permission_collaborator")
+async def test_a_gradient_goes_from_discords_reply_to_the_stoat_edit(tmp_path: Path) -> None:
+    """SC-I1 (#1247): fetch, save, load, then the roles phase."""
+    base = "https://discord.com/api/v10/guilds/111"
+    roles = [
+        {"id": "111", "name": "@everyone", "permissions": "0", "position": 0, "managed": False},
+        {
+            "id": "r1",
+            "name": "Admin",
+            "permissions": "0",
+            "position": 1,
+            "color": 0x112233,
+            "hoist": False,
+            "managed": False,
+            "colors": {
+                "primary_color": 0x112233,
+                "secondary_color": 0x445566,
+                "tertiary_color": None,
+            },
+        },
+    ]
+    with aioresponses() as mocked:
+        mocked.get(base, payload={"id": "111", "name": "source"})
+        mocked.get(base + "/roles", payload=roles)
+        mocked.get(base + "/channels", payload=[])
+        async with aiohttp.ClientSession() as session:
+            fetched = await fetch_and_translate_guild_metadata(session, "test-token", "111")
+    save_discord_metadata(fetched, tmp_path)
+
+    state, bodies = await _run_colour_roles(tmp_path, [(200, "{}")], role=_ADMIN)
+
+    assert _colour_bodies(bodies) == [_GRADIENT]
+    assert state.role_colour_outcomes == {"r1": "gradient"}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator", "role_ordering_only")
+async def test_a_resume_after_a_stop_edits_only_the_unfinished_role(tmp_path: Path) -> None:
+    """SC-I2 (#1247): role r1 is finalized and not edited again; r2 is sent its gradient once."""
+    config = _make_config(tmp_path)
+    state = MigrationState(
+        stoat_server_id="srv1",
+        role_map={"r1": "stoat-r1", "r2": "stoat-r2"},
+        roles_finalized={"r1"},
+        role_colour_outcomes={"r1": "gradient"},
+    )
+    save_discord_metadata(
+        _colour_meta(
+            r1=_gradient_role_meta("A"),
+            r2=RoleMeta(name="B", color="#778899", secondary_color="#112233"),
+        ),
+        tmp_path,
+    )
+    roles = [
+        DCERole(id="r1", name="A", color="#112233"),
+        DCERole(id="r2", name="B", color="#778899"),
+    ]
+    exports = [_make_export(messages=[_make_message("m1", roles=roles)])]
+    bodies: list[dict[str, object]] = []
+    with aioresponses() as m:
+        m.get(f"{STOAT_URL}/", payload={}, repeat=True)
+        m.put(_DEFAULT_PERMISSIONS_URL, payload={}, repeat=True)
+        # Only role 2 is registered: an edit to role 1 would raise.
+        m.patch(
+            f"{STOAT_URL}/servers/srv1/roles/stoat-r2",
+            payload={},
+            repeat=True,
+            callback=lambda url, **kw: bodies.append(kw.get("json", {})),  # type: ignore[misc]
+        )
+        await run_roles(config, state, exports, lambda event: None)
+    assert _colour_bodies(bodies) == ["linear-gradient(90deg, #778899, #112233)"]
+    assert state.role_colour_outcomes == {"r1": "gradient", "r2": "gradient"}
+
+
+@pytest.mark.usefixtures("structure_binding_collaborator", "role_ordering_only")
+async def test_an_incremental_pass_adds_to_the_earlier_outcomes(tmp_path: Path) -> None:
+    """SC-I3 (#1247), the send half: a new role gets its gradient and r1 keeps its outcome."""
+    config = _make_config(tmp_path)
+    state = MigrationState(
+        stoat_server_id="srv1",
+        role_map={"r1": "stoat-r1"},
+        roles_finalized={"r1"},
+        role_colour_outcomes={"r1": "gradient"},
+    )
+    save_discord_metadata(
+        _colour_meta(
+            r1=_gradient_role_meta("A"),
+            r2=RoleMeta(name="B", color="#778899", secondary_color="#112233"),
+        ),
+        tmp_path,
+    )
+    roles = [
+        DCERole(id="r1", name="A", color="#112233"),
+        DCERole(id="r2", name="B", color="#778899"),
+    ]
+    exports = [_make_export(messages=[_make_message("m1", roles=roles)])]
+    bodies: list[dict[str, object]] = []
+    with aioresponses() as m:
+        m.get(f"{STOAT_URL}/", payload={}, repeat=True)
+        m.put(_DEFAULT_PERMISSIONS_URL, payload={}, repeat=True)
+        m.post(f"{STOAT_URL}/servers/srv1/roles", payload={"id": "stoat-r2", "name": "B"})
+        m.patch(
+            f"{STOAT_URL}/servers/srv1/roles/stoat-r2",
+            payload={},
+            repeat=True,
+            callback=lambda url, **kw: bodies.append(kw.get("json", {})),  # type: ignore[misc]
+        )
+        await run_roles(config, state, exports, lambda event: None)
+    assert _colour_bodies(bodies) == ["linear-gradient(90deg, #778899, #112233)"]
+    assert state.role_colour_outcomes == {"r1": "gradient", "r2": "gradient"}
+
+
 @pytest.mark.usefixtures("structure_binding_collaborator")
 async def test_mark_at_end_finalizes_without_metadata(tmp_path: Path) -> None:
     """S3 SC-12: a completed run finalizes created roles even with no Discord metadata."""

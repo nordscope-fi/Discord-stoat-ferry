@@ -38,7 +38,12 @@ from discord_ferry.discord.metadata import (
     load_bound_discord_metadata,
 )
 from discord_ferry.discord.models import normalize_channel_position
-from discord_ferry.errors import AutumnUploadError, MigrationError, PermissionSafetyError
+from discord_ferry.errors import (
+    AutumnUploadError,
+    MigrationError,
+    PermissionSafetyError,
+    StoatRefusedError,
+)
 from discord_ferry.migrator.api import (
     SERVER_DESCRIPTION_MAX_CHARS,
     api_create_channel,
@@ -61,6 +66,7 @@ from discord_ferry.migrator.api import (
     get_session,
 )
 from discord_ferry.migrator.delivery import deliver_part, slowmode_wait_handler
+from discord_ferry.migrator.role_colours import build_role_gradient, is_valid_stoat_colour
 from discord_ferry.migrator.sanitize import truncate_name
 from discord_ferry.migrator.verify import read_permission_context, verify_permission_channel
 from discord_ferry.parser.dce_parser import stream_messages
@@ -706,6 +712,66 @@ def _role_from_metadata(role_id: str, rm: RoleMeta) -> DCERole:
     return DCERole(id=role_id, name=rm.name, color=rm.color or None, position=rm.position)
 
 
+async def _set_gradient_colour(
+    session: aiohttp.ClientSession,
+    config: FerryConfig,
+    state: MigrationState,
+    stoat_role_id: str,
+    role: DCERole,
+    flat: str,
+    gradient: str,
+    *,
+    phase: str,
+) -> None:
+    """Send a role's gradient colour, and its flat colour when Stoat refuses the gradient.
+
+    Only a definite refusal (``StoatRefusedError``), or a string that fails Ferry's own copy
+    of Stoat's rule, falls back to the flat colour. Any other ``MigrationError`` (network,
+    retries, circuit breaker, unreadable reply) propagates to the caller, which records
+    ``role_colour_failed`` and sends nothing more, so a transient failure is never reported
+    as a refusal. A failure of the flat edit propagates the same way. The warning holds fixed
+    wording and the role name, never the reply text (#1247).
+    """
+    refused = not is_valid_stoat_colour(gradient)
+    if not refused:
+        try:
+            await api_edit_role(
+                session,
+                config.stoat_url,
+                config.token,
+                state.stoat_server_id,
+                stoat_role_id,
+                colour=gradient,
+            )
+        except StoatRefusedError:
+            refused = True
+    if not refused:
+        state.role_colour_outcomes[role.id] = "gradient"
+        return
+    await api_edit_role(
+        session,
+        config.stoat_url,
+        config.token,
+        state.stoat_server_id,
+        stoat_role_id,
+        colour=flat,
+    )
+    # Only after the flat edit landed: the warning says the flat colour was sent, and the
+    # report counts this role as coloured. A failed flat edit propagates to the caller's
+    # role_colour_failed and leaves no outcome, so the report never counts an uncoloured role.
+    state.warnings.append(
+        {
+            "phase": phase,
+            "type": "role_gradient_refused",
+            "message": (
+                f"Stoat refused the gradient colour for role '{role.name}'. "
+                "The flat colour was sent instead."
+            ),
+        }
+    )
+    state.role_colour_outcomes[role.id] = "gradient_refused"
+
+
 async def apply_role_attributes(
     session: aiohttp.ClientSession,
     config: FerryConfig,
@@ -718,7 +784,8 @@ async def apply_role_attributes(
 ) -> None:
     """Set ONE role's colour, hoist and icon. Shared by run_roles and repair.
 
-    Colour comes from ``role.color``; hoist and icon from ``rm`` (Discord
+    Colour comes from ``role.color``, or a gradient built from it and the secondary
+    and tertiary colours in ``rm`` (#1247); hoist and icon from ``rm`` (Discord
     metadata). Every warning is tagged with ``phase`` so the repair --json
     declined set can see failures that happen during a repair. Rank is not set
     here: the per-role PATCH discards it, and ordering lives in
@@ -728,15 +795,35 @@ async def apply_role_attributes(
         color_str = role.color.lstrip("#")
         try:
             int(color_str, 16)
-            await api_edit_role(
-                session,
-                config.stoat_url,
-                config.token,
-                state.stoat_server_id,
-                stoat_role_id,
-                colour=f"#{color_str}",
+            gradient = (
+                build_role_gradient(f"#{color_str}", rm.secondary_color, rm.tertiary_color)
+                if rm is not None
+                else None
             )
+            if gradient is None:
+                await api_edit_role(
+                    session,
+                    config.stoat_url,
+                    config.token,
+                    state.stoat_server_id,
+                    stoat_role_id,
+                    colour=f"#{color_str}",
+                )
+            else:
+                await _set_gradient_colour(
+                    session,
+                    config,
+                    state,
+                    stoat_role_id,
+                    role,
+                    f"#{color_str}",
+                    gradient,
+                    phase=phase,
+                )
         except (ValueError, MigrationError) as exc:
+            # The role has no colour from this run, so an outcome a previous, interrupted run
+            # recorded for it no longer holds (#1247).
+            state.role_colour_outcomes.pop(role.id, None)
             state.warnings.append(
                 {
                     "phase": phase,

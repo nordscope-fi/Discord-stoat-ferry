@@ -162,6 +162,18 @@ def test_repair_failure_set_is_shared_and_exact() -> None:
     )
 
 
+def test_a_refused_gradient_does_not_fail_a_repair() -> None:
+    """SC-6.8 (#1247): the flat colour was applied, so nothing is left failing.
+
+    role_gradient_refused is absent on purpose, like emoji_in_split_tail. role_colour_failed,
+    which means no colour was set at all, is still a repair failure.
+    """
+    from discord_ferry.migrator.verify import UNREPAIRED_WARNING_TYPES
+
+    assert "role_gradient_refused" not in UNREPAIRED_WARNING_TYPES
+    assert "role_colour_failed" in UNREPAIRED_WARNING_TYPES
+
+
 def test_prepare_registers_secret_before_semaphore(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     """SC-1.2: the token is registered before anything else the helper does."""
     from discord_ferry import gui_tools
