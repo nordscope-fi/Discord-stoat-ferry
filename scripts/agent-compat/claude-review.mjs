@@ -57,11 +57,12 @@ function stopProcessGroup(child, signal) {
   }
 }
 
-export function runClaudeChild(command, args, { input = null, timeoutMs }) {
+export function runClaudeChild(command, args, { input = null, timeoutMs, cwd }) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       detached: true,
       env: process.env,
+      ...(cwd === undefined ? {} : { cwd }),
       stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     });
     let stdout = '';

@@ -211,6 +211,15 @@ export function handlePostEdit(input, { root }) {
   ) {
     return current;
   }
+  // Saving the design is a recommendation. Close the ledger only when the
+  // same check the Stop gate runs passes, so a design saved without evidence
+  // leaves the gate active for the next recommendation (#992).
+  const finding = validateRecommendation(
+    current,
+    completedReceiptRecords(paths),
+    { root },
+  );
+  if (finding !== null) return current;
   const closed = {
     ...current,
     state: 'closed',

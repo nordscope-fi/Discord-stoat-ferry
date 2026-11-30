@@ -842,7 +842,7 @@ async def test_source_quotas_are_independent_and_normalize_ip_aliases(tmp_path: 
         ).allowed
 
     same_source = await store.claim_report_quota("2001:db8::1", now=NOW + timedelta(seconds=3))
-    other_source = await store.claim_report_quota("2001:db8::2", now=NOW + timedelta(seconds=3))
+    other_source = await store.claim_report_quota("2001:db8:0:1::1", now=NOW + timedelta(seconds=3))
 
     assert same_source.allowed is False
     assert other_source.allowed is True
@@ -852,6 +852,61 @@ async def test_source_quotas_are_independent_and_normalize_ip_aliases(tmp_path: 
         if candidate.is_file()
     )
     assert b"2001:db8" not in database_bytes
+
+
+async def test_ipv6_addresses_in_one_slash_64_share_one_report_quota(tmp_path: Path) -> None:
+    store = await _quota_store(tmp_path / "feedback.sqlite3")
+    for offset in range(3):
+        assert (
+            await store.claim_report_quota(
+                f"2001:db8:0:0:{offset:x}::1",
+                now=NOW + timedelta(seconds=offset),
+            )
+        ).allowed
+
+    same_network = await store.claim_report_quota(
+        "2001:db8::ffff:ffff:ffff:ffff", now=NOW + timedelta(seconds=3)
+    )
+    other_network = await store.claim_report_quota(
+        "2001:db8:0:1::1", now=NOW + timedelta(seconds=3)
+    )
+
+    assert same_network.allowed is False
+    assert other_network.allowed is True
+
+
+async def test_ipv6_addresses_in_one_slash_64_share_one_challenge_quota(tmp_path: Path) -> None:
+    store = await _quota_store(tmp_path / "feedback.sqlite3")
+    for number in range(30):
+        decision = await store.check_challenge_quota_hash(
+            store.source_digest(f"2001:db8:0:0:{number:x}::1"),
+            now=NOW + timedelta(seconds=number),
+        )
+        assert decision.allowed
+
+    same_network = await store.check_challenge_quota_hash(
+        store.source_digest("2001:db8::dead:beef"), now=NOW + timedelta(seconds=31)
+    )
+    other_network = await store.check_challenge_quota_hash(
+        store.source_digest("2001:db8:0:1::1"), now=NOW + timedelta(seconds=31)
+    )
+
+    assert same_network.allowed is False
+    assert other_network.allowed is True
+
+
+async def test_source_digest_groups_ipv6_by_slash_64_and_keeps_ipv4_per_address(
+    tmp_path: Path,
+) -> None:
+    store = await _quota_store(tmp_path / "feedback.sqlite3")
+
+    assert store.source_digest("2001:db8:0:0:1::1") == store.source_digest("2001:db8::2")
+    assert store.source_digest("2001:db8::1") != store.source_digest("2001:db8:0:1::1")
+    assert store.source_digest("198.51.100.20") != store.source_digest("198.51.100.21")
+    assert store.source_digest("::ffff:198.51.100.20") == store.source_digest("198.51.100.20")
+    assert store.source_digest("::ffff:198.51.100.20") != store.source_digest(
+        "::ffff:198.51.100.21"
+    )
 
 
 async def test_report_quota_check_and_insert_are_transactional(tmp_path: Path) -> None:
