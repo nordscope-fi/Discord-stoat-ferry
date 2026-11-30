@@ -310,3 +310,30 @@ async def test_probe_does_not_close_an_injected_session(api_slept: AsyncMock) ->
             )
         assert api_slept.await_count > 0
         assert not injected.closed, "an injected session must outlive run_probe"
+
+
+async def test_webhook_check_says_upload_permission_can_be_granted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An enabled instance reports that UploadFiles can be added to a webhook (#1251).
+
+    Default webhook permissions lack UploadFiles, but a PATCH carrying the webhook's name and a
+    permissions value that includes it makes attachment sends succeed (lab, 2026-10-11).
+    """
+    from discord_ferry.migrator import probe as probe_module
+
+    monkeypatch.setattr(probe_module, "api_create_channel", AsyncMock(return_value={"_id": "C1"}))
+    monkeypatch.setattr(
+        probe_module, "api_create_webhook", AsyncMock(return_value={"id": "W1", "token": "t"})
+    )
+    monkeypatch.setattr(probe_module, "api_execute_webhook", AsyncMock(return_value={}))
+    monkeypatch.setattr(probe_module, "api_delete_webhook", AsyncMock(return_value=None))
+    monkeypatch.setattr(probe_module, "api_delete_channel", AsyncMock(return_value=None))
+    report = ProbeReport()
+    async with aiohttp.ClientSession() as sess:
+        await probe_module._check_webhook(sess, BASE_URL, TOKEN, "S1", report)
+    result = _check(report, "webhook")
+    assert result.startswith("ok: ")
+    assert "would fail" not in result
+    assert "UploadFiles" in result
+    assert "name" in result and "permissions" in result

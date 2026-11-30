@@ -379,8 +379,8 @@ async def _check_webhook(
             "webhook",
             "ok",
             "webhooks ENABLED on this instance (execute succeeded). "
-            "NOTE: default webhook perms lack UploadFiles, so attachment "
-            "sends would fail.",
+            "NOTE: default webhook perms lack UploadFiles; a webhook edit that sends its "
+            "name together with permissions including UploadFiles allows attachments.",
         )
     except Exception as exc:  # noqa: BLE001
         report.add(
