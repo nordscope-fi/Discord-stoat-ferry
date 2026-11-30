@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 
 - Keep the feedback service's container on Python 3.14 patch updates until the test matrix covers 3.15, because `cffi` 2.0.0 does not build on the 3.15 image (#1672).
+- The plan review gate now rejects a route whose accepted review differs in any field from the recorded first attempt, so an edited summary or a dropped finding can no longer pass while the ledger digest still matches (#989).
 - The Codex reviewer now starts in an empty temporary folder, so the project folder is not its default context. Absolute paths stay readable under its read-only sandbox (#994).
 - Saving a design file no longer closes the brainstorm evidence gate unless the recommendation evidence is complete, so a design saved with no evidence can no longer switch the gate off (#992).
 - Full-route code reviews now use Codex (`gpt-5.6-sol`) and Qwen 4 Max (`qwen4-max`) as their two outside reviewers, because the Vibe reviewer model stops being reachable on 2026-12-01. When a build runs on Codex, Claude Sonnet takes the Codex slot so no tool reviews its own work. The Codex reviewer proves its model from Codex's own session record, and plan reviews also move to `qwen4-max` (#1775).
