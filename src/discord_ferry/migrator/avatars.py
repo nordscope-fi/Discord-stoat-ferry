@@ -172,7 +172,8 @@ def _is_settled(state: MigrationState, author_id: str) -> bool:
     if author_id in state.author_avatar_links:
         return True
     reason = state.author_avatar_reasons.get(author_id)
-    return reason is not None and reason not in _TOKEN_REASONS
+    # A hand-edited state file can hold a list or dict here: not settled, so it is looked up again.
+    return isinstance(reason, str) and reason not in _TOKEN_REASONS
 
 
 def _record_link(state: MigrationState, author_id: str, link: str) -> None:

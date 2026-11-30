@@ -1135,7 +1135,8 @@ def author_picture_counts(state: MigrationState) -> dict[str, int]:
     """
     reasons: dict[str, int] = {}
     for reason in state.author_avatar_reasons.values():
-        if reason in AVATAR_REASON_LABELS:
+        # A hand-edited state file can hold a list or dict here, which cannot be a dict key.
+        if isinstance(reason, str) and reason in AVATAR_REASON_LABELS:
             reasons[reason] = reasons.get(reason, 0) + 1
     with_picture = len(state.author_avatar_links)
     counts: dict[str, int] = {"total": with_picture + sum(reasons.values())}
