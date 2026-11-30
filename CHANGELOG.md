@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code's project git check now runs the shared destructive-git guard. The old inline check read an environment variable Claude Code never sets, so it blocked nothing; the machine-wide guard was the only layer that caught these commands. The local settings change ships as an installer (#1129).
+
 ### Changed
 
 - Keep the feedback service's container on Python 3.14 patch updates until the test matrix covers 3.15, because `cffi` 2.0.0 does not build on the 3.15 image (#1672).

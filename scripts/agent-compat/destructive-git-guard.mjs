@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// Discord Ferry — destructive git guard for hosts without a $TOOL_INPUT env var.
-// Claude Code runs this check inline in .claude/settings.local.json using $TOOL_INPUT;
-// Qwen passes the hook payload on stdin only, so this script reads the same envelope
-// there. Blocks (exit 2, reason on stderr) when tool_input.command is a destructive
+// Discord Ferry — destructive git guard for hosts that send the hook payload on stdin.
+// Claude Code and Qwen both do, and both register this script as their project
+// PreToolUse check (Claude's inline $TOOL_INPUT check never saw a payload, #1129). Blocks (exit 2, reason on stderr) when tool_input.command is a destructive
 // git operation; fails open on anything unexpected. Detection is shared with the
 // Codex and Vibe adapters (destructive-git.mjs). See ADR-026.
 //

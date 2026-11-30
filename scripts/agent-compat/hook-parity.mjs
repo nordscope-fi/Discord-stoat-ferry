@@ -177,7 +177,7 @@ const RAW_ENTRIES = [
 
   // Local hooks (from .claude/settings.local.json)
   projectCommand('local.destructive-git', 'PreToolUse', 'Bash',
-    'inline-destructive-git', 'ported', ['Bash'], 'destructive-git',
+    'destructive-git-guard.mjs', 'ported', ['Bash'], 'destructive-git',
     'blocks reset --hard, push --force, clean -fd, branch -D, checkout -- ., restore .'),
   projectPrompt('local.post-tool-verify', 'PostToolUse', 'Write|Edit',
     'verify suite reminder after edits'),
