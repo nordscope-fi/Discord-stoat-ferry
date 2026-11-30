@@ -1341,6 +1341,7 @@ _KNOWN_REPORT_FIELDS = frozenset(
         "native_fidelity",
         "author_pictures",  # Integers keyed by fixed reason codes, so no free text (#1208).
         "join_notice",  # One of ten fixed outcome codes, or "", so no free text (#1249).
+        "role_colours",  # Two integer counts keyed by fixed codes, so no free text (#1247).
         "permissions",  # Only problems[].guidance is free text, classified by the writer.
     }
 )
@@ -1477,3 +1478,45 @@ def test_report_for_a_join_notice_that_was_never_decided(tmp_path: Path, outcome
     text = (tmp_path / "migration_report.md").read_text(encoding="utf-8")
     assert "No join channel decision was recorded for this migration." in text
     assert "hunter2horse" not in text
+
+
+def test_report_counts_role_colours(tmp_path: Path) -> None:
+    """SC-7.1 (#1247): report.json carries both counts and the markdown has the section."""
+    config = _make_config(tmp_path)
+    state = MigrationState(
+        role_colour_outcomes={"1": "gradient", "2": "gradient", "3": "gradient_refused"}
+    )
+
+    report = generate_report(config, state, [_make_export()])
+    generate_markdown_report(config, state, [_make_export()])
+
+    expected = {"gradient": 2, "gradient_refused": 1}
+    assert report["role_colours"] == expected
+    stored = json.loads((tmp_path / "migration_report.json").read_text(encoding="utf-8"))
+    assert stored["role_colours"] == expected
+    text = (tmp_path / "migration_report.md").read_text(encoding="utf-8")
+    assert "## Role Colours" in text
+    assert "| Given a gradient | 2 |" in text
+    assert "| Fell back to the flat colour | 1 |" in text
+
+
+def test_report_has_no_role_colours_when_nothing_happened(tmp_path: Path) -> None:
+    """SC-7.2 (#1247): the key and the section are absent when both counts are zero."""
+    config = _make_config(tmp_path)
+    state = MigrationState()
+
+    report = generate_report(config, state, [_make_export()])
+    generate_markdown_report(config, state, [_make_export()])
+
+    assert "role_colours" not in report
+    text = (tmp_path / "migration_report.md").read_text(encoding="utf-8")
+    assert "## Role Colours" not in text
+
+
+def test_report_ignores_a_role_colour_outcome_that_is_not_a_known_code(tmp_path: Path) -> None:
+    """A value from a hand-edited state held in memory never becomes a key or a count."""
+    state = MigrationState(role_colour_outcomes={"1": "boom hunter2horse", "2": "gradient"})
+
+    report = generate_report(_make_config(tmp_path), state, [_make_export()])
+
+    assert report["role_colours"] == {"gradient": 1, "gradient_refused": 0}
