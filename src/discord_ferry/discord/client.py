@@ -362,7 +362,37 @@ def _parse_permission_bits(value: object) -> int:
     raise MigrationError("Discord returned an invalid permission value") from None
 
 
+def _is_rgb_integer(value: object) -> bool:
+    """A Discord colour: a real integer (a bool is not one) from 0 to 0xFFFFFF."""
+    return type(value) is int and 0 <= value <= 0xFFFFFF
+
+
+def _parse_role_colours(data: dict[str, Any]) -> tuple[int | None, int | None]:
+    """The secondary and tertiary colours of a gradient or holographic role (#1247).
+
+    Read from Discord's ``colors`` object and validated as ONE style. The result is
+    ``(None, None)`` when ``colors`` is missing or not an object, when there is no secondary
+    colour (a tertiary colour alone is not a style), or when either value is not a whole
+    number from 0 to 0xFFFFFF. A null tertiary colour with a valid secondary one is an
+    ordinary two-colour gradient. Nothing here raises, so a malformed role never stops the
+    fetch.
+    """
+    colors = data.get("colors")
+    if not isinstance(colors, dict):
+        return None, None
+    secondary = colors.get("secondary_color")
+    tertiary = colors.get("tertiary_color")
+    if not _is_rgb_integer(secondary):
+        return None, None
+    if tertiary is None:
+        return secondary, None
+    if not _is_rgb_integer(tertiary):
+        return None, None
+    return secondary, tertiary
+
+
 def _parse_role(data: dict[str, Any]) -> DiscordRole:
+    secondary_color, tertiary_color = _parse_role_colours(data)
     return DiscordRole(
         id=str(data["id"]),
         name=data["name"],
@@ -373,6 +403,8 @@ def _parse_role(data: dict[str, Any]) -> DiscordRole:
         managed=data.get("managed", False),
         icon=str(data.get("icon") or ""),
         unicode_emoji=str(data.get("unicode_emoji") or ""),
+        secondary_color=secondary_color,
+        tertiary_color=tertiary_color,
         capture_fields=frozenset(data),
     )
 
