@@ -3308,6 +3308,84 @@ def test_plan_gate_rejects_a_malformed_accepted_finding() -> None:
     assert json.loads(result.stdout)["ready"] is False
 
 
+def _plan_gate_record(findings: list[dict[str, object]], summary: str) -> dict[str, object]:
+    return {
+        "slot": "plan-qwen",
+        "status": "valid",
+        "requested_model": "qwen4-max",
+        "resolved_model": "qwen4-max",
+        "session_id": "session",
+        "substitution_for": None,
+        "substitution_reason": None,
+        "summary": summary,
+        "confidence": "high",
+        "findings": findings,
+    }
+
+
+def _plan_gate_critical_finding() -> dict[str, object]:
+    return {
+        "severity": "critical",
+        "category": "correctness",
+        "file": "docs/plan.md",
+        "line": None,
+        "description": "bad",
+        "suggestion": "fix",
+        "verification": {
+            "command": "true",
+            "confirms_if": {"exit_code": 0, "stdout_contains": "x", "stdout_excludes": None},
+            "refutes_if": {"exit_code": 1, "stdout_contains": None, "stdout_excludes": None},
+        },
+    }
+
+
+def _evaluate_plan_route(
+    accepted: dict[str, object], attempt: dict[str, object], verdicts: list[str]
+) -> dict[str, object]:
+    input_sha256 = "b" * 64
+    route = {
+        "selected_provider": "qwen",
+        "accepted": accepted,
+        "attempts": [attempt],
+        "input_sha256": input_sha256,
+        "automatic_sonnet_calls": 0,
+        "owner_selected_sonnet_calls": 0,
+    }
+    result = _run(
+        "node",
+        "scripts/agent-compat/review-contract.mjs",
+        "--evaluate-plan-record",
+        json.dumps(route),
+        json.dumps(verdicts),
+        input_sha256,
+    )
+    decision: dict[str, object] = json.loads(result.stdout)
+    return decision
+
+
+def test_plan_gate_accepts_an_accepted_copy_identical_to_the_attempt() -> None:
+    attempt = _plan_gate_record([], "clean")
+    assert _evaluate_plan_route(json.loads(json.dumps(attempt)), attempt, [])["ready"] is True
+
+
+def test_plan_gate_rejects_an_accepted_copy_with_an_edited_summary() -> None:
+    attempt = _plan_gate_record([], "clean")
+    accepted = _plan_gate_record([], "edited")
+    assert _evaluate_plan_route(accepted, attempt, []) == {
+        "ready": False,
+        "reason": "invalid plan review route",
+        "minor_findings": [],
+    }
+
+
+def test_plan_gate_rejects_an_accepted_copy_that_dropped_a_critical_finding() -> None:
+    attempt = _plan_gate_record([_plan_gate_critical_finding()], "blocking")
+    accepted = _plan_gate_record([], "blocking")
+    decision = _evaluate_plan_route(accepted, attempt, [])
+    assert decision["ready"] is False
+    assert decision["reason"] == "invalid plan review route"
+
+
 def test_plan_gate_rejects_a_route_for_different_plan_content() -> None:
     result = _run(
         "node",
@@ -3553,6 +3631,11 @@ def test_codex_review_runs_a_read_only_exec_that_keeps_its_session() -> None:
     assert "-o" in args
     assert "--ephemeral" not in args
     assert args[-1] == "-"
+
+
+def test_codex_review_child_starts_in_the_empty_temporary_directory() -> None:
+    """The prompt arrives on stdin, so the child must not inherit the repo checkout (#994)."""
+    assert json.loads(_codex_review("valid").stdout)["cwd_is_temp"] is True
 
 
 def test_codex_review_uses_the_last_turn_context_of_the_session() -> None:
@@ -6780,6 +6863,23 @@ def test_codex_review_runs_the_absolute_codex_not_a_planted_one(
     assert json.loads(result.stdout)["summary"] == "recorded"
     assert not (tmp_path / "poisoned.log").exists()
     assert len(good_log.read_text().splitlines()) == 1
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is required")
+def test_design_mode_codex_starts_in_an_empty_temporary_directory(tmp_path: Path) -> None:
+    """The legacy design-mode child must not start in the caller's checkout (#994)."""
+    layouts = _poisoned_layouts(tmp_path, "codex")
+    cwd_log = tmp_path / "cwd.log"
+    _recorder(
+        tmp_path / "good" / "codex", tmp_path / "good.log", f"pwd > '{cwd_log}'\n{_CODEX_BODY}"
+    )
+    _, path_value = layouts["relative"]
+    result = _run_codex_review(tmp_path, path_value)
+    assert result.returncode == 0, result.stderr
+    child_cwd = Path(cwd_log.read_text().strip()).resolve()
+    assert child_cwd != (tmp_path / "work").resolve()
+    assert child_cwd.parent == tmp_path.resolve()
+    assert not child_cwd.exists()
 
 
 @pytest.mark.skipif(NODE is None, reason="Node.js is required")

@@ -536,6 +536,7 @@ export function evaluatePlanGate(
   const selectedSlot = PLAN_SLOTS.get(route?.selected_provider);
   const validPrimary = record?.slot === selectedSlot
     && attempts.length === 1
+    && reviewRecordDigest(record) === reviewRecordDigest(attempts[0])
     && attempts[0]?.slot === record.slot
     && attempts[0]?.requested_model === record.requested_model
     && attempts[0]?.resolved_model === record.resolved_model
@@ -731,6 +732,12 @@ function selfTest() {
   ).ready);
   record('plan route blocks missing verdict', !evaluatePlanGate(
     routeFor('qwen', blockingQwen), [], planDigest,
+  ).ready);
+  record('plan rejects accepted copy with edited summary', !evaluatePlanGate(
+    routeFor('qwen', { ...validQwen, summary: 'edited' }, [validQwen]), [], planDigest,
+  ).ready);
+  record('plan rejects accepted copy that dropped a finding', !evaluatePlanGate(
+    routeFor('qwen', { ...blockingQwen, findings: [] }, [blockingQwen]), [], planDigest,
   ).ready);
   record('plan accepts owner-selected Sonnet',
     evaluatePlanGate(routeFor('sonnet', validSonnet), [], planDigest).ready);

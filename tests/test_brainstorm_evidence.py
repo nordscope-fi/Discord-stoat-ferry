@@ -258,7 +258,7 @@ def receipt_digest(receipt: dict[str, object]) -> str:
     return hashlib.sha256(content.encode()).hexdigest()
 
 
-def test_specification_edit_prepares_and_matching_design_edit_closes(tmp_path: Path) -> None:
+def test_specification_edit_prepares_then_activates(tmp_path: Path) -> None:
     root = tmp_path / "checkout"
     root.mkdir()
     requirements = "docs/plans/specs/2026-09-02-feature.md"
@@ -290,15 +290,39 @@ def test_specification_edit_prepares_and_matching_design_edit_closes(tmp_path: P
         "docs/plans/designs/2026-09-02-feature.md",
         "# Approved design\n",
     )
+    # No evidence has been gathered, so the design save must not close the ledger.
+    assert read_ledger(root)["state"] == "active"
+
+
+def test_design_save_without_evidence_keeps_the_gate_active(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    post_edit(root, "docs/plans/specs/feature.md", "# Requirements\n")
+    submit_prompt(root, "continue")
+    first = stop_turn(root, "I recommend A")
+    assert json.loads(first.stdout)["decision"] == "block"
+
+    post_edit(root, "docs/plans/designs/feature.md", "# Approved design\n")
+    assert read_ledger(root)["state"] == "active"
+
+    submit_prompt(root, "continue", "prompt-2")
+    second = stop_turn(root, "I recommend A")
+    assert json.loads(second.stdout) == {
+        "decision": "block",
+        "reason": "Brainstorm recommendation is missing required evidence: approaches.",
+    }
+
+
+def test_design_save_with_complete_evidence_closes_the_ledger(tmp_path: Path) -> None:
+    root, _, _ = complete_recommendation_coverage(tmp_path)
+    design = "docs/plans/designs/feature.md"
+
+    post_edit(root, design, "# Approved design\n")
+
     closed = read_ledger(root)
     assert closed["state"] == "closed"
-    assert closed["design_path"] == "docs/plans/designs/2026-09-02-feature.md"
-    assert (
-        closed["design_sha256"]
-        == hashlib.sha256(
-            (root / "docs/plans/designs/2026-09-02-feature.md").read_bytes()
-        ).hexdigest()
-    )
+    assert closed["design_path"] == design
+    assert closed["design_sha256"] == hashlib.sha256((root / design).read_bytes()).hexdigest()
 
 
 def test_unrelated_prompt_leaves_prepared_generation_unchanged(tmp_path: Path) -> None:
