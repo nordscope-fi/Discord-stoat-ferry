@@ -92,6 +92,10 @@ Below these, three labelled groups hold the tuning settings:
 
 Click **Check connection** to test your settings before you continue. Ferry sends nothing until you click. It reports one line per check: the Stoat address, the Stoat token, and, when you entered them, the existing server and the Discord token and server. Each line is passed, failed, a warning, or skipped. A failed check does not stop you from continuing; the Validate screen still runs its own checks.
 
+The Stoat address must be a plain `http://` or `https://` address with a server name. An address
+with `?`, `#`, a login name or a space is refused with a message saying what to remove, here and on
+every tool page.
+
 If you are not the owner of an existing server, the rights line shows a warning, because Ferry cannot confirm another account's rights from the setup screen. Owning the server is the supported setup. A server ID that is not a valid id is rejected before anything is sent.
 
 ### Continue Button
