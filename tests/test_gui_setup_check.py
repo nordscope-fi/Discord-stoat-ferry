@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from nicegui import ui
 from nicegui.elements.input import Input
 
 from discord_ferry.migrator.connection_check import CHECK_ORDER, CheckResult, CheckStatus
@@ -48,3 +49,27 @@ async def test_failed_check_leaves_continue_enabled(
     user.find("Check connection").click()
     await user.should_see("Stoat token: bad")
     assert all(element.enabled for element in user.find("Continue").elements)
+
+
+async def test_tokens_registered_before_the_check(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    monkeypatch.setattr(
+        "discord_ferry.gui.register_secret", lambda name, _value, **_kw: order.append(name)
+    )
+
+    async def _fake(*_args: Any) -> list[CheckResult]:
+        order.append("check")
+        return _all("passed")
+
+    monkeypatch.setattr("discord_ferry.gui.check_connection", _fake)
+    await user.open("/")
+    _input(user, "Stoat user token").set_value("stoat-secret")
+    _input(user, "Discord token").set_value("discord-secret")
+    user.find("Check connection").click()
+    await user.should_see("Stoat address: ok")
+    assert order == ["stoat", "discord", "check"]
+    labels = [element.text for element in user.find(kind=ui.label).elements]
+    assert labels
+    assert not any("stoat-secret" in text or "discord-secret" in text for text in labels)

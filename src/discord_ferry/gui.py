@@ -1207,6 +1207,10 @@ def setup_page() -> None:
                     stoat_url, token, server_id, discord_token, discord_server = (
                         _connection_values()
                     )
+                    if token:
+                        register_secret("stoat", token)
+                    if discord_token:
+                        register_secret("discord", discord_token)
                     results = await check_connection(
                         stoat_url,
                         token,
