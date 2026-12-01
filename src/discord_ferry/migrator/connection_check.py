@@ -10,6 +10,7 @@ module-level circuit breaker.
 from __future__ import annotations
 
 import asyncio
+import re
 import socket
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,6 +28,7 @@ from discord_ferry.core.lock_marker import (
     scan_lock_marker,
     with_lock_marker,
 )
+from discord_ferry.discord.client import discord_get_once
 from discord_ferry.migrator.api import SERVER_DESCRIPTION_MAX_CHARS
 from discord_ferry.state import is_stoat_id
 
@@ -259,6 +261,63 @@ async def _check_server(
         _set(found, "stoat_description", "passed", "Room for the migration lock")
 
 
+_DISCORD_CHECKS: tuple[CheckName, ...] = ("discord_token", "discord_server")
+_DISCORD_ORIGIN = "https://discord.com"
+_SNOWFLAKE = re.compile(r"[1-9][0-9]{16,19}")  # a real guild id: 17 to 20 digits, no leading zero
+
+
+async def _check_discord(
+    session: aiohttp.ClientSession,
+    discord_token: str | None,
+    discord_server_id: str | None,
+    found: Found,
+) -> None:
+    if not discord_token:
+        _skip(found, _DISCORD_CHECKS, "No Discord token entered")
+        return
+    try:
+        status, _body = await discord_get_once(session, discord_token, "/users/@me")
+    except aiohttp.ClientError as exc:
+        _set(found, "discord_token", "failed", _unreachable(exc, _DISCORD_ORIGIN))
+        _skip(found, ("discord_server",), "Needs an accepted Discord token")
+        return
+    shared = _shared_status(status)
+    if status == 401:
+        _set(found, "discord_token", "failed", "Discord didn't accept this token")
+    elif shared is not None:
+        _set(found, "discord_token", *shared)
+    elif status != 200:
+        _set(found, "discord_token", "failed", f"Unexpected problem (HTTP {status})")
+    else:
+        _set(found, "discord_token", "passed", "Discord accepted the token")
+    if found["discord_token"].status != "passed":
+        _skip(found, ("discord_server",), "Needs an accepted Discord token")
+        return
+    if not discord_server_id:
+        _skip(found, ("discord_server",), "No Discord server ID entered")
+        return
+    if _SNOWFLAKE.fullmatch(discord_server_id) is None:
+        # Same reason as the Stoat server id: never put a typed value into a request path.
+        _set(found, "discord_server", "failed", "This doesn't look like a Discord server ID")
+        return
+    try:
+        status, _body = await discord_get_once(
+            session, discord_token, f"/guilds/{discord_server_id}"
+        )
+    except aiohttp.ClientError as exc:
+        _set(found, "discord_server", "failed", _unreachable(exc, _DISCORD_ORIGIN))
+        return
+    shared = _shared_status(status)
+    if status in (403, 404):
+        _set(found, "discord_server", "failed", "This token can't see that Discord server")
+    elif shared is not None:
+        _set(found, "discord_server", *shared)
+    elif status != 200:
+        _set(found, "discord_server", "failed", f"Unexpected problem (HTTP {status})")
+    else:
+        _set(found, "discord_server", "passed", "The token can see this Discord server")
+
+
 async def _guarded(group: tuple[CheckName, ...], found: Found, check: Awaitable[None]) -> None:
     """Run one group of checks; an unexpected error fails whatever it left unset."""
     try:
@@ -281,10 +340,18 @@ async def check_connection(
     timed_out = False
     try:
         async with asyncio.timeout(CHECK_TIMEOUT_SECONDS), new_session() as session:
-            await _guarded(
-                ("stoat_address", "stoat_token", *_SERVER_CHECKS),
-                found,
-                _check_stoat(session, stoat_url, token, server_id, found),
+            # Concurrent, so a silent Stoat server cannot starve the Discord checks.
+            await asyncio.gather(
+                _guarded(
+                    ("stoat_address", "stoat_token", *_SERVER_CHECKS),
+                    found,
+                    _check_stoat(session, stoat_url, token, server_id, found),
+                ),
+                _guarded(
+                    _DISCORD_CHECKS,
+                    found,
+                    _check_discord(session, discord_token, discord_server_id, found),
+                ),
             )
     except TimeoutError:
         timed_out = True
