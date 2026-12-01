@@ -130,3 +130,13 @@ async def test_late_result_for_old_values_is_discarded(
     release.set()
     await asyncio.sleep(0.1)
     await user.should_not_see("Stoat address: ok")
+
+
+async def test_cleared_required_field_shows_a_message(user: User) -> None:
+    await user.open("/")
+    token = _input(user, "Stoat user token")
+    token.set_value("abc")
+    token.set_value("")
+    assert token.error == "Enter your Stoat token"
+    token.set_value("abc")
+    assert token.error is None

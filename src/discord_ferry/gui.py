@@ -877,12 +877,16 @@ def setup_page() -> None:
                         password=True,
                         password_toggle_button=True,
                         value="",  # never pre-fill a token from disk (Batch 8 / F8b)
+                        validation={"Enter your Discord token": lambda value: bool(value.strip())},
                     ).classes("w-full")
 
                     discord_server_input = ui.input(
                         label="Discord server ID",
                         placeholder="Right-click server > Copy Server ID",
                         value=str(storage.get("discord_server_id", "")),
+                        validation={
+                            "Enter the Discord server ID": lambda value: bool(value.strip())
+                        },
                     ).classes("w-full")
 
                     with ui.dialog() as help_dialog, ui.card().classes("max-w-lg"):
@@ -950,6 +954,7 @@ def setup_page() -> None:
                         label="Stoat API URL",
                         placeholder="https://your-instance.example.com",
                         value=str(storage.get("custom_stoat_url", "")),
+                        validation={"Enter your Stoat address": lambda value: bool(value.strip())},
                     )
                     .classes("w-full")
                     .bind_visibility_from(server_toggle, "value", value="self-hosted")
@@ -962,6 +967,7 @@ def setup_page() -> None:
                     password=True,
                     password_toggle_button=True,
                     value="",  # never pre-fill a token from disk (Batch 8 / F8b)
+                    validation={"Enter your Stoat token": lambda value: bool(value.strip())},
                 ).classes("w-full")
 
                 with ui.column().classes("gap-0 -mt-2"):
