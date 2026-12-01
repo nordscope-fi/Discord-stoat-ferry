@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- The setup page has a **Check connection** button. One press checks the Stoat address and token, an existing server (it exists, you own it, and its description has room for the migration lock), and the Discord token and server. Each check makes one read-only request and follows no redirect, a server ID that is not a valid id is refused without any request, and the whole check stops after 15 seconds. Empty required fields and an export folder with no usable export are flagged while you type, without any network request (#1668).
+
 ### Fixed
 
 - Claude Code's project git check now runs the shared destructive-git guard. The old inline check read an environment variable Claude Code never sets, so it blocked nothing; the machine-wide guard was the only layer that caught these commands. The local settings change ships as an installer (#1129).
