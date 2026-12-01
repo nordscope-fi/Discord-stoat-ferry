@@ -12,7 +12,8 @@ import {
   makeReviewRecord,
   parseJsonText,
   QWEN_SCHEMA_FAILURE_REASONS,
-  validateFindings,
+  capFindings,
+  findingsProblem,
 } from './review-contract.mjs';
 
 export { QWEN_SCHEMA_FAILURE_REASONS };
@@ -311,8 +312,13 @@ export function parseQwenResponse(body) {
   } catch {
     throw reviewError('INVALID_SCHEMA', 'response-json');
   }
-  if (!validateFindings(result)) {
-    throw reviewError('INVALID_SCHEMA', 'response-findings');
+  result = capFindings(result);
+  const problem = findingsProblem(result);
+  if (problem !== null) {
+    throw reviewError(
+      'INVALID_SCHEMA',
+      problem === 'result' ? 'response-findings' : `response-findings-${problem}`,
+    );
   }
   return { result, sessionId: typeof body.id === 'string' ? body.id : null };
 }

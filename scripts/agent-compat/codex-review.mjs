@@ -29,6 +29,7 @@ import {
   makeReviewRecord,
   parseJsonText,
   safeChildFailure,
+  capFindings,
   validateFindings,
 } from './review-contract.mjs';
 import { runClaudeChild } from './claude-review.mjs';
@@ -187,7 +188,7 @@ export async function runCodexReview({
     if (!evidence || evidence.model !== CODEX_MODEL) throw responseError('WRONG_MODEL');
     if (evidence.sandbox !== 'read-only') throw responseError('INVALID_SCHEMA');
     if (!existsSync(lastMessageFile)) throw responseError('INVALID_SCHEMA');
-    const result = parseJsonText(readFileSync(lastMessageFile, 'utf8').trim(), 'codex');
+    const result = capFindings(parseJsonText(readFileSync(lastMessageFile, 'utf8').trim(), 'codex'));
     if (!validateFindings(result)) throw responseError('INVALID_SCHEMA');
     return makeReviewRecord({
       adapter: 'codex',
@@ -282,7 +283,7 @@ function runCodex(args, payload) {
       stdio: ['pipe', 'ignore', 'ignore'],
     });
     const raw = readFileSync(lastMessageFile, 'utf8').trim();
-    const parsed = parseJsonText(raw, 'codex');
+    const parsed = capFindings(parseJsonText(raw, 'codex'));
     if (!validateFindings(parsed)) {
       throw new Error('codex response did not match the findings schema');
     }

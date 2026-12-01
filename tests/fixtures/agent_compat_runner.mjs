@@ -60,6 +60,8 @@ import {
 } from '../../scripts/agent-compat/plain-english-contract.mjs';
 import {
   buildReviewPrompt,
+  capFindings,
+  findingsProblem,
   evaluatePlanGate,
   makeReviewFailureRecord,
   makeReviewRecord,
@@ -1033,6 +1035,62 @@ switch (mode) {
         summary: 'fixture',
         confidence: 'high',
       }),
+    });
+    break;
+  }
+  case 'review-cap': {
+    const outcome = (exitCode, contains = null) => ({
+      exit_code: exitCode, stdout_contains: contains, stdout_excludes: null,
+    });
+    const finding = (n) => ({
+      severity: 'important',
+      category: 'correctness',
+      file: 'scripts/agent-compat/review-contract.mjs',
+      line: n,
+      description: `fixture finding ${n}`,
+      suggestion: 'fixture suggestion',
+      verification: {
+        command: 'rg -n -- finding scripts/agent-compat/review-contract.mjs',
+        confirms_if: outcome(0, 'finding'),
+        refutes_if: outcome(1),
+      },
+    });
+    const reply = (findings) => ({ findings, summary: 'fixture summary', confidence: 'high' });
+    const seven = reply([1, 2, 3, 4, 5, 6, 7].map(finding));
+    const capped = capFindings(seven);
+    const qwenBody = (result) => ({
+      id: 'fixture-session',
+      model: 'qwen4-max',
+      choices: [{ message: { content: JSON.stringify(result) } }],
+    });
+    const qwenReason = (result) => {
+      try {
+        parseQwenResponse(qwenBody(result));
+        return null;
+      } catch (error) {
+        return error.failureReason ?? null;
+      }
+    };
+    writeJson({
+      problems: {
+        valid: findingsProblem(reply([finding(1)])),
+        too_many: findingsProblem(seven),
+        result: findingsProblem({ findings: [] }),
+        finding: findingsProblem(reply([{ ...finding(1), severity: 'urgent' }])),
+        verification: findingsProblem(reply([{ ...finding(1),
+          verification: { ...finding(1).verification, refutes_if: outcome(0, 'finding') } }])),
+      },
+      capped: {
+        kept: capped.findings.map((item) => item.line),
+        summary: capped.summary,
+        valid: findingsProblem(capped),
+        short_unchanged: capFindings(reply([finding(1)])).summary,
+      },
+      qwen: {
+        seven_kept: parseQwenResponse(qwenBody(seven)).result.findings.length,
+        finding_reason: qwenReason(reply([{ ...finding(1), severity: 'urgent' }])),
+        result_reason: qwenReason({ findings: [] }),
+      },
     });
     break;
   }

@@ -4209,6 +4209,9 @@ def test_qwen_schema_failure_fixture_covers_the_declared_enum() -> None:
         "response-envelope",
         "response-json",
         "response-findings",
+        "response-findings-too-many",
+        "response-findings-finding",
+        "response-findings-verification",
         "response-unclassified",
     }
 
@@ -7313,3 +7316,31 @@ def test_second_opinion_launcher_starts_its_interpreter_from_a_fixed_home_path(
     assert paths.returncode == 0, paths.stderr
     python = json.loads(paths.stdout)["python"]
     assert python == "/fixture/home/Documents/GitHub/portalpilot/second-opinion/.venv/bin/python3"
+
+
+def test_review_reply_is_capped_and_rejections_name_their_reason() -> None:
+    result = _run("node", "tests/fixtures/agent_compat_runner.mjs", "review-cap", "--json")
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "problems": {
+            "valid": None,
+            "too_many": "too-many",
+            "result": "result",
+            "finding": "finding",
+            "verification": "verification",
+        },
+        "capped": {
+            "kept": [1, 2, 3, 4, 5],
+            "summary": (
+                "fixture summary Advisory: 2 further findings were cut by the five-finding cap."
+            ),
+            "valid": None,
+            "short_unchanged": "fixture summary",
+        },
+        "qwen": {
+            "seven_kept": 5,
+            "finding_reason": "response-findings-finding",
+            "result_reason": "response-findings",
+        },
+    }

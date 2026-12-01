@@ -8,6 +8,7 @@ import {
   makeReviewRecord,
   parseJsonText,
   reviewReplyJson,
+  capFindings,
   validateFindings,
 } from './review-contract.mjs';
 import { resolveExecutable } from './resolve-executable.mjs';
@@ -146,7 +147,7 @@ export function parseClaudeEnvelope(raw) {
     throw error;
   }
   if (typeof envelope.result !== 'string') throw new Error('Claude envelope has no result text');
-  const result = parseJsonText(reviewReplyJson(envelope.result), 'Claude review');
+  const result = capFindings(parseJsonText(reviewReplyJson(envelope.result), 'Claude review'));
   if (!validateFindings(result)) throw new Error('Claude findings schema mismatch');
   return {
     result,
