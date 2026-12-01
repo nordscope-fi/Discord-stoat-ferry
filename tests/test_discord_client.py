@@ -15,6 +15,7 @@ from discord_ferry.discord import fetch_and_translate_guild_metadata
 from discord_ferry.discord.client import (
     _parse_channel,
     _parse_role,
+    discord_get_once,
     download_role_icon,
     fetch_channel,
     fetch_guild_channels,
@@ -1323,3 +1324,25 @@ async def test_fetch_user_refuses_a_response_that_is_not_an_object(
     async with aiohttp.ClientSession() as session:
         with pytest.raises(MigrationError, match="unexpected user response"):
             await fetch_user(session, TOKEN, "1")
+
+
+@pytest.mark.parametrize("status", [200, 302, 401, 429, 503])
+async def test_discord_get_once_sends_exactly_one_request(status: int) -> None:
+    """The setup check's Discord GET never retries or follows a redirect (#1668)."""
+    with aioresponses() as mocked:
+        mocked.get(
+            f"{DISCORD_API}/users/@me",
+            status=status,
+            payload={"id": "1"},
+            headers={"Location": "https://evil.test/"},
+            repeat=True,
+        )
+        mocked.get("https://evil.test/", payload={"id": "2"})
+        async with aiohttp.ClientSession() as session:
+            got_status, body = await discord_get_once(session, "discord-token", "/users/@me")
+        requests = [str(url) for (_method, url) in mocked.requests]
+        calls = sum(len(entries) for entries in mocked.requests.values())
+    assert calls == 1
+    assert not any("evil.test" in url for url in requests)
+    assert got_status == status
+    assert body == ({"id": "1"} if status == 200 else None)
