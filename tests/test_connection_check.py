@@ -345,3 +345,37 @@ async def test_a_discord_redirect_gets_discord_advice() -> None:
     assert found["discord_token"] == CheckResult(
         "discord_token", "failed", "Discord sent an unexpected redirect, try again later"
     )
+
+
+_Q_MESSAGE = "The Stoat address must not contain '?'. Remove it and everything after it."
+
+
+async def test_unusable_address_fails_without_any_stoat_request() -> None:
+    with aioresponses() as mocked:
+        results = await check_connection("https://s.example/api?x=1", TOKEN, SERVER, None, None)
+    found = _by_name(results)
+    assert found["stoat_address"].status == "failed"
+    assert found["stoat_address"].reason == _Q_MESSAGE
+    for name in ("stoat_token", "stoat_server", "stoat_rights", "stoat_description"):
+        assert found[name].status == "skipped"
+    assert _requested(mocked) == []
+
+
+async def test_bare_fragment_is_refused_when_called_directly() -> None:
+    with aioresponses() as mocked:
+        found = _by_name(await check_connection("https://s.example/api#", TOKEN, None, None, None))
+    assert found["stoat_address"].status == "failed"
+    assert "'#'" in found["stoat_address"].reason
+    assert _requested(mocked) == []
+
+
+async def test_discord_checks_still_run_when_the_stoat_address_is_refused() -> None:
+    with aioresponses() as mocked:
+        mocked.get(f"{DISCORD_API}/users/@me", payload={"id": "D1"})
+        mocked.get(f"{DISCORD_API}/guilds/{GUILD}", payload={"id": GUILD})
+        found = _by_name(
+            await check_connection("https://s.example/api?", TOKEN, None, DISCORD_TOKEN, GUILD)
+        )
+    assert found["stoat_address"].status == "failed"
+    assert found["discord_token"].status == "passed"
+    assert found["discord_server"].status == "passed"

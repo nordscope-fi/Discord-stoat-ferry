@@ -28,6 +28,7 @@ from discord_ferry.core.lock_marker import (
     scan_lock_marker,
     with_lock_marker,
 )
+from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.discord.client import discord_get_once
 from discord_ferry.migrator.api import SERVER_DESCRIPTION_MAX_CHARS
 from discord_ferry.state import is_stoat_id
@@ -137,6 +138,11 @@ async def _check_stoat(
     server_id: str | None,
     found: Found,
 ) -> None:
+    problem = stoat_address_problem(stoat_url)
+    if problem is not None:
+        _set(found, "stoat_address", "failed", problem)
+        _skip(found, ("stoat_token", *_SERVER_CHECKS), "Needs a usable Stoat address")
+        return
     base = stoat_url.rstrip("/")
     root = f"{base}/"
     try:
