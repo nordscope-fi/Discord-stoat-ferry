@@ -41,6 +41,7 @@ from discord_ferry.feedback_gui import (
     render_feedback_action,
 )
 from discord_ferry.gui_native import BrowserFallback, ScopedNativeLauncher
+from discord_ferry.migrator.connection_check import CheckResult, check_connection
 from discord_ferry.parser.dce_parser import (
     _ACKNOWLEDGEABLE_TYPES,
     acknowledgement_required,
@@ -686,6 +687,34 @@ def _resolve_stoat_url(toggle_value: str, custom_url_value: str) -> str:
     return custom_url_value.strip()
 
 
+_CHECK_LABELS: dict[str, str] = {
+    "stoat_address": "Stoat address",
+    "stoat_token": "Stoat token",
+    "stoat_server": "Server exists",
+    "stoat_rights": "Your rights on the server",
+    "stoat_description": "Room for the migration lock",
+    "discord_token": "Discord token",
+    "discord_server": "Discord server access",
+}
+_CHECK_ICONS: dict[str, tuple[str, str]] = {
+    "passed": ("check_circle", "text-green-600"),
+    "failed": ("cancel", "text-red-600"),
+    "warning": ("warning", "text-amber-600"),
+    "skipped": ("remove_circle_outline", "text-gray-400"),
+}
+
+
+def _render_check_results(container: ui.column, results: list[CheckResult]) -> None:
+    """Replace the container's content with one line per check result (#1668)."""
+    container.clear()
+    with container:
+        for result in results:
+            icon, colour = _CHECK_ICONS[result.status]
+            with ui.row().classes("items-center gap-2"):
+                ui.icon(icon).classes(colour)
+                ui.label(f"{_CHECK_LABELS[result.name]}: {result.reason}").classes("text-sm")
+
+
 def _detect_cached_exports(export_dir: Path) -> dict[str, int] | None:
     """Check for existing DCE JSON exports in a directory.
 
@@ -1161,6 +1190,34 @@ def setup_page() -> None:
                         ui.navigate.to("/export")
                     else:
                         ui.navigate.to("/validate")
+
+                def _connection_values() -> tuple[str, str, str, str, str]:
+                    orchestrated = (mode_toggle.value or "orchestrated") == "orchestrated"
+                    return (
+                        _resolve_stoat_url(
+                            server_toggle.value or "official", custom_url_input.value or ""
+                        ),
+                        (token_input.value or "").strip(),
+                        (server_id_input.value or "").strip(),
+                        (discord_token_input.value or "").strip() if orchestrated else "",
+                        (discord_server_input.value or "").strip() if orchestrated else "",
+                    )
+
+                async def _on_check_click() -> None:
+                    stoat_url, token, server_id, discord_token, discord_server = (
+                        _connection_values()
+                    )
+                    results = await check_connection(
+                        stoat_url,
+                        token,
+                        server_id or None,
+                        discord_token or None,
+                        discord_server or None,
+                    )
+                    _render_check_results(check_results, results)
+
+                ui.button("Check connection", on_click=_on_check_click).props("outline")
+                check_results = ui.column().classes("w-full gap-0")
 
                 ui.button("Continue", on_click=_on_validate_click).classes("w-full mt-2").props(
                     "color=amber-7 text-color=white unelevated"
