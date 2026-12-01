@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- The setup connection check now names an unreadable export file without quoting its contents, shows the reader's reason for a folder problem such as two exports of one renamed channel, says to press again when settings change during a check, and gives Discord-specific advice for a Discord redirect. A test now requires a screen label for every check and outcome (#1807).
 - Claude Code's project git check now runs the shared destructive-git guard. The old inline check read an environment variable Claude Code never sets, so it blocked nothing; the machine-wide guard was the only layer that caught these commands. The local settings change ships as an installer (#1129).
 - The feedback service now counts every IPv6 address in one /64 network as a single source for its challenge and report quotas, so a client holding a whole /64 can no longer dodge the per-source limits. IPv4 sources are still counted per address. Stored source hashes from before this change no longer match, so each IPv6 source starts with a fresh quota once (#1200).
 - The test suite no longer passes the caller's git location variables (`GIT_DIR`, `GIT_COMMON_DIR` and the rest) to the git commands it runs. A test's `git init` or `git config` could otherwise act on the caller's own repository and turn it into a bare one (#1639).

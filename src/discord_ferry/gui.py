@@ -9,6 +9,7 @@ import logging
 import math
 import multiprocessing
 import os
+import re
 import secrets
 import socket
 import stat
@@ -33,7 +34,7 @@ from discord_ferry.core.http import format_proxy_notices, new_session
 from discord_ferry.core.logging_setup import configure_logging
 from discord_ferry.core.security import register_secret, sanitize_secrets
 from discord_ferry.discord import refresh_permission_metadata
-from discord_ferry.errors import MigrationError, PermissionSafetyError, StateError
+from discord_ferry.errors import ExportError, MigrationError, PermissionSafetyError, StateError
 from discord_ferry.feedback import FeedbackInterface
 from discord_ferry.feedback_gui import (
     FeedbackGuiContext,
@@ -718,6 +719,7 @@ def _render_check_results(container: ui.column, results: list[CheckResult]) -> N
 
 
 _FOLDER_CHECK_PAUSE_SECONDS = 0.5
+_UNREADABLE_EXPORT = re.compile(r"Could not parse '(.+?)' as a DCE export")
 
 #: One connection check at a time across every open setup page in this process (#1668).
 _CHECK_IN_FLIGHT = {"value": False}
@@ -733,7 +735,18 @@ def _export_folder_problem(folder: Path) -> str | None:
         return "This folder doesn't exist"
     try:
         exports = parse_export_directory(folder, metadata_only=True)
-    except Exception:  # noqa: BLE001 -- any parse failure means no usable export
+    except ExportError as exc:
+        # A per-file failure carries the JSON library's text, which quotes the export's
+        # own contents (private messages), so show only the file name. A folder-level
+        # problem, such as two exports of one renamed channel, names files and the remedy,
+        # so show it whole (#1807).
+        if exc.__cause__ is None:
+            return sanitize_secrets(str(exc))
+        unreadable = _UNREADABLE_EXPORT.match(str(exc))
+        if unreadable is not None:
+            return sanitize_secrets(f"Could not read '{unreadable.group(1)}' as a Discord export")
+        return "This folder has no usable Discord export"
+    except Exception:  # noqa: BLE001 -- any other failure means no usable export
         return "This folder has no usable Discord export"
     return None if exports else "This folder has no usable Discord export"
 
@@ -1288,7 +1301,13 @@ def setup_page() -> None:
                         discord_server or None,
                     )
                     if _connection_values() != started_with:
-                        return  # the fields changed while checking; never show old values
+                        # Never show results for old values; say why the area is empty.
+                        check_results.clear()
+                        with check_results:
+                            ui.label(
+                                "Settings changed during the check. Press Check connection again."
+                            ).classes("text-sm")
+                        return
                     _render_check_results(check_results, results)
 
                 check_btn = ui.button("Check connection", on_click=_on_check_click).props("outline")

@@ -175,9 +175,29 @@ async def test_missing_folder(user: User, tmp_path: Path) -> None:
     assert await _folder_error(user, str(tmp_path / "nope")) == "This folder doesn't exist"
 
 
-async def test_empty_and_malformed_folders(user: User, tmp_path: Path) -> None:
-    (tmp_path / "bad.json").write_text("{not json", encoding="utf-8")
+async def test_empty_folder(user: User, tmp_path: Path) -> None:
     assert await _folder_error(user, str(tmp_path)) == "This folder has no usable Discord export"
+
+
+async def test_malformed_folder_names_the_file_without_its_contents(
+    user: User, tmp_path: Path
+) -> None:
+    (tmp_path / "bad.json").write_text(
+        '{"guild": {"id": "1"}, "channel": PRIVATE-TEXT-abc123, "messages": []}',
+        encoding="utf-8",
+    )
+    error = await _folder_error(user, str(tmp_path))
+    assert error == "Could not read 'bad.json' as a Discord export"
+
+
+async def test_duplicate_channel_exports_name_the_old_file(user: User, tmp_path: Path) -> None:
+    source = FIXTURES / "simple_channel.json"
+    shutil.copy(source, tmp_path / "old-name.json")
+    shutil.copy(source, tmp_path / "new-name.json")
+    error = await _folder_error(user, str(tmp_path))
+    assert error is not None
+    assert "Remove the older file" in error
+    assert "old-name.json" in error
 
 
 async def test_valid_export_folder(user: User, tmp_path: Path) -> None:
@@ -324,3 +344,44 @@ async def test_a_check_never_unregisters_a_running_migrations_token(
     user.find("Check connection").click()
     await user.should_see("Stoat address: ok")
     assert migration_token not in sanitize_secrets(f"log line {migration_token}")
+
+
+async def test_a_mid_check_edit_says_to_press_again(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def _fake(*_args: Any) -> list[CheckResult]:
+        await release.wait()
+        return _all("passed")
+
+    monkeypatch.setattr("discord_ferry.gui.check_connection", _fake)
+    await user.open("/")
+    user.find("Check connection").click()
+    await asyncio.sleep(0.05)
+    _input(user, "Stoat user token").set_value("changed")
+    release.set()
+    await user.should_see("Settings changed during the check. Press Check connection again.")
+    await user.should_not_see("Stoat address: ok")
+
+
+def test_every_check_and_outcome_has_a_label_and_icon() -> None:
+    from typing import get_args
+
+    import discord_ferry.gui as gui_module
+    from discord_ferry.migrator.connection_check import CheckName
+
+    assert set(gui_module._CHECK_LABELS) == set(get_args(CheckName))
+    assert set(gui_module._CHECK_ICONS) == set(get_args(CheckStatus))
+
+
+async def test_an_unreadable_file_name_is_scrubbed(user: User, tmp_path: Path) -> None:
+    from discord_ferry.core.security import register_secret
+
+    secret = "registered-secret-in-a-file-name-0123456789"
+    register_secret("test-file-name-secret", secret)
+    (tmp_path / f"{secret}.json").write_text("{not json", encoding="utf-8")
+    error = await _folder_error(user, str(tmp_path))
+    assert error is not None
+    assert error.startswith("Could not read '")
+    assert secret not in error
