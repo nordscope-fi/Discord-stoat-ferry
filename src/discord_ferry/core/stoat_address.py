@@ -9,6 +9,7 @@ reaches a screen or a log.
 
 from __future__ import annotations
 
+import unicodedata
 from urllib.parse import urlsplit
 
 _SUBJECT = "The Stoat address"
@@ -16,7 +17,10 @@ _SUBJECT = "The Stoat address"
 
 def stoat_address_problem(url: str) -> str | None:
     """Return a plain sentence naming what is wrong with ``url``, or ``None`` if usable."""
-    if any(ord(char) < 33 or ord(char) == 127 for char in url):
+    if any(
+        ord(char) < 33 or ord(char) == 127 or char.isspace() or unicodedata.category(char) == "Cf"
+        for char in url
+    ):
         return f"{_SUBJECT} contains a space or an invisible character."
     try:
         url.encode("utf-8")
