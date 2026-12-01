@@ -20,6 +20,14 @@ import aiohttp  # noqa: TCH002
 from discord_ferry.config import FerryConfig
 from discord_ferry.core.events import EventCallback, MigrationEvent
 from discord_ferry.core.http import format_proxy_notices, new_session
+from discord_ferry.core.lock_marker import (
+    FERRY_LOCK_MARKER,
+    LOCK_EXPIRY_SECONDS,
+    description_too_long_message,
+    lock_marker_text,
+    scan_lock_marker,
+    with_lock_marker,
+)
 from discord_ferry.core.permissions import (
     PermissionCell,
     PermissionOutcome,
@@ -1522,8 +1530,8 @@ async def _run_phases(
         save_state(state, config.output_dir)
 
 
-_FERRY_LOCK_MARKER = "[FERRY_LOCK:"
-_LOCK_EXPIRY_SECONDS = 86400  # 24 hours
+_FERRY_LOCK_MARKER = FERRY_LOCK_MARKER
+_LOCK_EXPIRY_SECONDS = LOCK_EXPIRY_SECONDS
 
 
 def _lock_unavailable(
@@ -1610,43 +1618,28 @@ async def _acquire_migration_lock(
         )
 
     description: str = server.get("description", "") or ""
-    lock_ts: float | None = None
 
-    # Check for existing lock marker.
-    lock_start = description.find(_FERRY_LOCK_MARKER)
-    if lock_start != -1:
-        lock_end = description.find("]", lock_start)
-        if lock_end != -1:
-            marker = description[lock_start : lock_end + 1]
-            parts = marker[len(_FERRY_LOCK_MARKER) :].rstrip("]").split(":")
-            if parts:
-                try:
-                    lock_ts = float(parts[0])
-                except (ValueError, IndexError):
-                    lock_ts = None
-
-        if lock_ts is not None:
-            age = datetime.now(UTC).timestamp() - lock_ts
-            if age < _LOCK_EXPIRY_SECONDS and not config.force_unlock:
-                raise MigrationError(
-                    f"Another migration is in progress (lock age: {int(age)}s). "
-                    "Use --force-unlock to override a stale lock."
-                )
-            if age >= _LOCK_EXPIRY_SECONDS:
-                warn_msg = f"Overriding expired migration lock (age: {int(age / 3600):.1f}h)"
-                state.warnings.append(
-                    {"phase": "connect", "type": "lock_expired", "message": warn_msg}
-                )
-                on_event(MigrationEvent(phase="connect", status="warning", message=warn_msg))
-            # Remove old lock marker before appending new one.
-            description = description[:lock_start] + description[lock_end + 1 :]
-            description = description.strip()
+    # Check for an existing lock marker (rules shared with the GUI check, #1668).
+    scan = scan_lock_marker(description, datetime.now(UTC).timestamp())
+    if scan.lock_age is not None:
+        age = scan.lock_age
+        if age < _LOCK_EXPIRY_SECONDS and not config.force_unlock:
+            raise MigrationError(
+                f"Another migration is in progress (lock age: {int(age)}s). "
+                "Use --force-unlock to override a stale lock."
+            )
+        if age >= _LOCK_EXPIRY_SECONDS:
+            warn_msg = f"Overriding expired migration lock (age: {int(age / 3600):.1f}h)"
+            state.warnings.append({"phase": "connect", "type": "lock_expired", "message": warn_msg})
+            on_event(MigrationEvent(phase="connect", status="warning", message=warn_msg))
+        # Remove old lock marker before appending new one.
+        description = scan.without_marker
 
     # Append new lock marker.
     ts = int(datetime.now(UTC).timestamp())
     hostname = socket.gethostname()
-    lock_marker = f"{_FERRY_LOCK_MARKER}{ts}:{hostname}]"
-    new_description = f"{description} {lock_marker}".strip() if description else lock_marker
+    lock_marker = lock_marker_text(ts, hostname)
+    new_description = with_lock_marker(description, lock_marker)
 
     if len(new_description) > SERVER_DESCRIPTION_MAX_CHARS:
         return _lock_unavailable(
@@ -1654,11 +1647,7 @@ async def _acquire_migration_lock(
             state,
             on_event,
             stop_on_failure=stop_on_failure,
-            cause=(
-                f"The server description is {len(description)} characters, too long to "
-                f"add the migration lock (Stoat allows {SERVER_DESCRIPTION_MAX_CHARS} in "
-                "total). Shorten the server description."
-            ),
+            cause=description_too_long_message(len(description), SERVER_DESCRIPTION_MAX_CHARS),
         )
 
     try:
