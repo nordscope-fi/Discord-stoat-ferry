@@ -59,6 +59,7 @@ import {
   removeUnusedIssueChannel,
 } from '../../scripts/agent-compat/plain-english-contract.mjs';
 import {
+  buildReviewPrompt,
   evaluatePlanGate,
   makeReviewFailureRecord,
   makeReviewRecord,
@@ -1022,7 +1023,31 @@ switch (mode) {
         summary: 'fixture',
         confidence: 'high',
       }),
+      five_findings: validateFindings({
+        findings: Array.from({ length: 5 }, () => finding),
+        summary: 'fixture',
+        confidence: 'high',
+      }),
+      six_findings: validateFindings({
+        findings: Array.from({ length: 6 }, () => finding),
+        summary: 'fixture',
+        confidence: 'high',
+      }),
     });
+    break;
+  }
+  case 'review-prompt-bar': {
+    const bar = 'A finding blocks only when all three hold';
+    const onePass = 'Report every finding in this single pass';
+    const prompts = Object.fromEntries(
+      ['design', 'plan', 'chunk', 'whole-branch'].map((mode) => [mode, buildReviewPrompt({ mode })]),
+    );
+    writeJson(Object.fromEntries(Object.entries(prompts).map(([mode, prompt]) => [mode, {
+      bar: prompt.includes(bar),
+      one_pass: prompt.includes(onePass),
+      cap: prompt.includes('at most 5 findings'),
+      invites_edge_cases: prompt.includes('missing edge cases'),
+    }])));
     break;
   }
   case 'review-provider-authorization': {
