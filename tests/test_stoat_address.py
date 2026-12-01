@@ -34,6 +34,21 @@ REFUSED: list[tuple[str, str]] = [
     ("https://[::1", _INVALID),
     ("https://[zz]/api", _INVALID),
     ("https://s.example/api\ud800", _INVALID),
+    *[
+        (f"https://s.example/api{char}", _SPACE)
+        for char in (
+            " ",  # no-break space
+            " ",  # figure space
+            "　",  # ideographic space
+            " ",  # line separator
+            " ",  # paragraph separator
+            "​",  # zero-width space
+            "⁠",  # word joiner
+            "﻿",  # byte-order mark
+            "‮",  # right-to-left override
+        )
+    ],
+    ("https://s​example/api", _SPACE),
 ]
 ACCEPTED: list[str] = [
     "https://stoat.chat/api",
@@ -42,6 +57,7 @@ ACCEPTED: list[str] = [
     "http://192.168.1.10/api",
     "http://[::1]:14702/api",
     "http://localhost:14702",
+    "https://stöat.example/api",
 ]
 
 
