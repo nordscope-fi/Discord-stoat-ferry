@@ -712,7 +712,30 @@ def _render_check_results(container: ui.column, results: list[CheckResult]) -> N
             icon, colour = _CHECK_ICONS[result.status]
             with ui.row().classes("items-center gap-2"):
                 ui.icon(icon).classes(colour)
-                ui.label(f"{_CHECK_LABELS[result.name]}: {result.reason}").classes("text-sm")
+                # Widgets bypass the log redactor, so scrub at this sink as the tool pages do.
+                text = sanitize_secrets(f"{_CHECK_LABELS[result.name]}: {result.reason}")
+                ui.label(text).classes("text-sm")
+
+
+_FOLDER_CHECK_PAUSE_SECONDS = 0.5
+
+#: One connection check at a time across every open setup page in this process (#1668).
+_CHECK_IN_FLIGHT = {"value": False}
+
+
+def _export_folder_problem(folder: Path) -> str | None:
+    """Say why a folder holds no usable DCE export, or None when it does (#1668).
+
+    ``_detect_cached_exports`` only globs for ``*.json`` and accepts malformed
+    files, so this parses the metadata instead.
+    """
+    if not folder.is_dir():
+        return "This folder doesn't exist"
+    try:
+        exports = parse_export_directory(folder, metadata_only=True)
+    except Exception:  # noqa: BLE001 -- any parse failure means no usable export
+        return "This folder has no usable Discord export"
+    return None if exports else "This folder has no usable Discord export"
 
 
 def _detect_cached_exports(export_dir: Path) -> dict[str, int] | None:
@@ -929,10 +952,23 @@ def setup_page() -> None:
                     .classes("w-full gap-2")
                     .bind_visibility_from(mode_toggle, "value", value="offline")
                 ):
+
+                    async def _export_folder_error(value: str) -> str | None:
+                        folder = (value or "").strip()
+                        if not folder:
+                            return "Choose the export folder"
+                        # NiceGUI 4.1 drops an async result once a newer value has been
+                        # validated, so a superseded value can return anything (#1668).
+                        await asyncio.sleep(_FOLDER_CHECK_PAUSE_SECONDS)
+                        if (export_dir_input.value or "").strip() != folder:
+                            return None
+                        return await asyncio.to_thread(_export_folder_problem, Path(folder))
+
                     with ui.input(  # noqa: SIM117
                         label="Export folder path",
                         placeholder="/path/to/your/dce-export",
                         value=str(storage.get("export_dir", "")),
+                        validation=_export_folder_error,
                     ).classes("w-full") as export_dir_input:
                         with export_dir_input.add_slot("append"):
                             browse_btn = ui.button(icon="folder_open", on_click=_on_browse).props(
@@ -1209,30 +1245,41 @@ def setup_page() -> None:
                         (discord_server_input.value or "").strip() if orchestrated else "",
                     )
 
-                check_in_flight = {"value": False}
-
                 async def _on_check_click() -> None:
-                    # Test and set before the first await: two clicks schedule two
-                    # handler tasks, and only this flag stops the second (#1668).
-                    if check_in_flight["value"]:
+                    # Test and set before the first await: two clicks, or two tabs, schedule
+                    # two handler tasks, and only this process-wide flag stops the second.
+                    if _CHECK_IN_FLIGHT["value"]:
+                        check_results.clear()
+                        with check_results:
+                            ui.label("A check is already running").classes("text-sm")
                         return
-                    check_in_flight["value"] = True
+                    _CHECK_IN_FLIGHT["value"] = True
                     check_btn.disable()
                     check_btn.props("loading")
+                    check_results.clear()  # never show an old result while re-checking
                     try:
                         await _run_check()
+                    except Exception as exc:  # noqa: BLE001 -- every press must report
+                        logger.warning("connection check failed", exc_info=True)
+                        check_results.clear()
+                        with check_results:
+                            ui.label(f"The check could not run ({type(exc).__name__})").classes(
+                                "text-sm text-red-600"
+                            )
                     finally:
-                        check_in_flight["value"] = False
+                        _CHECK_IN_FLIGHT["value"] = False
                         check_btn.enable()
                         check_btn.props(remove="loading")
 
                 async def _run_check() -> None:
                     started_with = _connection_values()
                     stoat_url, token, server_id, discord_token, discord_server = started_with
+                    # Own names: the registry keeps one value per name, so reusing "stoat"
+                    # or "discord" would unregister a running migration's token.
                     if token:
-                        register_secret("stoat", token)
+                        register_secret("setup-check-stoat", token)
                     if discord_token:
-                        register_secret("discord", discord_token)
+                        register_secret("setup-check-discord", discord_token)
                     results = await check_connection(
                         stoat_url,
                         token,
