@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -73,3 +74,26 @@ async def test_tokens_registered_before_the_check(
     labels = [element.text for element in user.find(kind=ui.label).elements]
     assert labels
     assert not any("stoat-secret" in text or "discord-secret" in text for text in labels)
+
+
+async def test_two_rapid_presses_start_one_check(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+    release = asyncio.Event()
+
+    async def _fake(*_args: Any) -> list[CheckResult]:
+        nonlocal calls
+        calls += 1
+        await release.wait()
+        return _all("passed")
+
+    monkeypatch.setattr("discord_ferry.gui.check_connection", _fake)
+    await user.open("/")
+    button = user.find("Check connection")
+    button.click()
+    button.click()
+    await asyncio.sleep(0.05)
+    release.set()
+    await user.should_see("Stoat address: ok")
+    assert calls == 1

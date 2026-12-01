@@ -1203,7 +1203,24 @@ def setup_page() -> None:
                         (discord_server_input.value or "").strip() if orchestrated else "",
                     )
 
+                check_in_flight = {"value": False}
+
                 async def _on_check_click() -> None:
+                    # Test and set before the first await: two clicks schedule two
+                    # handler tasks, and only this flag stops the second (#1668).
+                    if check_in_flight["value"]:
+                        return
+                    check_in_flight["value"] = True
+                    check_btn.disable()
+                    check_btn.props("loading")
+                    try:
+                        await _run_check()
+                    finally:
+                        check_in_flight["value"] = False
+                        check_btn.enable()
+                        check_btn.props(remove="loading")
+
+                async def _run_check() -> None:
                     stoat_url, token, server_id, discord_token, discord_server = (
                         _connection_values()
                     )
@@ -1220,7 +1237,7 @@ def setup_page() -> None:
                     )
                     _render_check_results(check_results, results)
 
-                ui.button("Check connection", on_click=_on_check_click).props("outline")
+                check_btn = ui.button("Check connection", on_click=_on_check_click).props("outline")
                 check_results = ui.column().classes("w-full gap-0")
 
                 ui.button("Continue", on_click=_on_validate_click).classes("w-full mt-2").props(
