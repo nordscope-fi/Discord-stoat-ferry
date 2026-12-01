@@ -315,6 +315,29 @@ async def _discord_request(session: aiohttp.ClientSession, token: str, path: str
             await asyncio.sleep(1)
 
 
+async def discord_get_once(
+    session: aiohttp.ClientSession, token: str, path: str
+) -> tuple[int, Any]:
+    """One GET to the Discord API: no retry, no redirect, body parsed only for a 200.
+
+    The setup page's connection check uses this (#1668, ADR-051). The migration
+    keeps ``_discord_request`` and its retry budgets.
+    """
+    headers = {
+        "Authorization": token,
+        "Content-Type": "application/json",
+        "User-Agent": DISCORD_API_USER_AGENT,
+    }
+    async with session.get(f"{DISCORD_API}{path}", headers=headers, allow_redirects=False) as resp:
+        body: Any = None
+        if resp.status == 200:
+            try:
+                body = await resp.json(content_type=None)
+            except ValueError:
+                body = None
+        return resp.status, body
+
+
 async def _discord_get(
     session: aiohttp.ClientSession, token: str, path: str
 ) -> list[dict[str, Any]]:
