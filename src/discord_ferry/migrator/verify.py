@@ -25,7 +25,6 @@ import json
 from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
-from urllib.parse import urlsplit
 
 from discord_ferry.core.credential_transport import credential_transport_allowed
 from discord_ferry.core.events import MigrationEvent
@@ -43,6 +42,7 @@ from discord_ferry.core.permissions import (
     compile_permission_plan,
 )
 from discord_ferry.core.security import scrub_document, strip_control
+from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.discord.metadata import validate_permission_source
 from discord_ferry.errors import CheckError, FerryError, PermissionSafetyError
 from discord_ferry.migrator.api import (
@@ -78,8 +78,7 @@ def _permission_id(value: object) -> str:
 def _permission_service(value: str) -> str:
     if not isinstance(value, str) or not credential_transport_allowed(value):
         raise ValueError("Permission service must satisfy the credential transport policy")
-    parsed = urlsplit(value)
-    if parsed.username is not None or parsed.query or parsed.fragment:
+    if stoat_address_problem(value) is not None:
         raise ValueError("Permission service must be an API base URL")
     return value.rstrip("/")
 

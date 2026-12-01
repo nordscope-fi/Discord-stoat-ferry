@@ -28,6 +28,7 @@ from discord_ferry.migrator.verify import (
     run_check,
 )
 from discord_ferry.state import MigrationState
+from tests.test_stoat_address import REFUSED
 
 BASE_URL = "https://api.test"
 TOKEN = "test-session-token"
@@ -3087,3 +3088,49 @@ async def test_permission_channel_http_readback_controls_real_runtime_authority(
             assert result is not observed
             assert runtime.require(PERMISSION_CHANNEL) is result
     assert all(method == "GET" for method, _ in mock_aiohttp.requests)
+
+
+@pytest.mark.parametrize(("address", "_message"), REFUSED)
+def test_permission_service_refuses_every_refused_address(address: str, _message: str) -> None:
+    from discord_ferry.migrator.verify import _permission_service
+
+    with pytest.raises(ValueError):
+        _permission_service(address)
+
+
+def test_permission_service_still_refuses_plain_http_to_a_public_host() -> None:
+    from discord_ferry.migrator.verify import _permission_service
+
+    with pytest.raises(ValueError):
+        _permission_service("http://stoat.example/api")
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("https://stoat.chat/api/", "https://stoat.chat/api"),
+        ("http://localhost:14702", "http://localhost:14702"),
+    ],
+)
+def test_permission_service_returns_a_usable_address_unchanged(address: str, expected: str) -> None:
+    from discord_ferry.migrator.verify import _permission_service
+
+    assert _permission_service(address) == expected
+
+
+async def test_permission_readback_with_a_bare_query_is_unverified_and_sends_nothing(
+    mock_aiohttp: aioresponses,
+    tmp_path,
+) -> None:
+    from discord_ferry.config import FerryConfig
+    from discord_ferry.migrator.verify import read_permission_context
+
+    async with aiohttp.ClientSession() as session:
+        result = await read_permission_context(
+            session,
+            FerryConfig(tmp_path, "https://s.example/api?", TOKEN),
+            MigrationState(stoat_server_id=PERMISSION_SERVER),
+            (PERMISSION_CHANNEL,),
+        )
+    assert result.problems[0].reason == "unverified"
+    assert not mock_aiohttp.requests
