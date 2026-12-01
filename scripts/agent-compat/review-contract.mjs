@@ -81,6 +81,9 @@ export const QWEN_SCHEMA_FAILURE_REASONS = Object.freeze([
   'response-envelope',
   'response-json',
   'response-findings',
+  'response-findings-too-many',
+  'response-findings-finding',
+  'response-findings-verification',
   'response-unclassified',
 ]);
 const QWEN_SCHEMA_FAILURE_REASON_SET = new Set(QWEN_SCHEMA_FAILURE_REASONS);
@@ -224,45 +227,74 @@ function outcomesAreExclusive(first, second) {
   return firstConflicts || secondConflicts;
 }
 
-export function validateFindings(result) {
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return false;
-  if (!hasExactKeys(result, RESULT_KEYS)) return false;
-  if (typeof result.summary !== 'string' || !VALID_CONFIDENCES.has(result.confidence)) return false;
-  if (!Array.isArray(result.findings) || result.findings.length > MAX_FINDINGS) return false;
+// Why a reviewer reply fails the findings contract: 'result', 'too-many', 'finding' or
+// 'verification', or null when it passes. Callers record the reason so a rejected reply
+// says which rule it broke (#1821).
+export function findingsProblem(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return 'result';
+  if (!hasExactKeys(result, RESULT_KEYS)) return 'result';
+  if (typeof result.summary !== 'string' || !VALID_CONFIDENCES.has(result.confidence)) {
+    return 'result';
+  }
+  if (!Array.isArray(result.findings)) return 'result';
+  if (result.findings.length > MAX_FINDINGS) return 'too-many';
   for (const finding of result.findings) {
-    if (!finding || typeof finding !== 'object' || Array.isArray(finding)) return false;
-    if (!hasExactKeys(finding, FINDING_KEYS)) return false;
-    if (!VALID_SEVERITIES.has(finding.severity)) return false;
-    if (!VALID_CATEGORIES.has(finding.category)) return false;
+    if (!finding || typeof finding !== 'object' || Array.isArray(finding)) return 'finding';
+    if (!hasExactKeys(finding, FINDING_KEYS)) return 'finding';
+    if (!VALID_SEVERITIES.has(finding.severity)) return 'finding';
+    if (!VALID_CATEGORIES.has(finding.category)) return 'finding';
     for (const key of ['file', 'description', 'suggestion']) {
-      if (typeof finding[key] !== 'string') return false;
+      if (typeof finding[key] !== 'string') return 'finding';
     }
-    if (finding.line !== null && !Number.isInteger(finding.line)) return false;
+    if (finding.line !== null && !Number.isInteger(finding.line)) return 'finding';
     const verification = finding.verification;
     if (!verification || typeof verification !== 'object' || Array.isArray(verification)) {
-      return false;
+      return 'verification';
     }
-    if (!hasExactKeys(verification, VERIFICATION_KEYS)) return false;
-    if (typeof verification.command !== 'string' || !verification.command.trim()) return false;
-    if (!validVerificationOutcome(verification.confirms_if)) return false;
-    if (!validVerificationOutcome(verification.refutes_if)) return false;
+    if (!hasExactKeys(verification, VERIFICATION_KEYS)) return 'verification';
+    if (typeof verification.command !== 'string' || !verification.command.trim()) {
+      return 'verification';
+    }
+    if (!validVerificationOutcome(verification.confirms_if)) return 'verification';
+    if (!validVerificationOutcome(verification.refutes_if)) return 'verification';
     // A command that cannot be read safely is refused later by the review checker, which makes
     // only this finding INCONCLUSIVE. Skip the exit-code rule here so one unreadable command does
     // not invalidate the whole reply.
     const verificationArgv = shellWords(verification.command);
     if (verificationArgv !== null) {
       if (!verificationExitAllowed(verificationArgv, verification.confirms_if.exit_code)) {
-        return false;
+        return 'verification';
       }
       if (!verificationExitAllowed(verificationArgv, verification.refutes_if.exit_code)) {
-        return false;
+        return 'verification';
       }
     }
     if (!outcomesAreExclusive(verification.confirms_if, verification.refutes_if)) {
-      return false;
+      return 'verification';
     }
   }
-  return true;
+  return null;
+}
+
+
+export function validateFindings(result) {
+  return findingsProblem(result) === null;
+}
+
+// ADR-052 caps a reply at MAX_FINDINGS. A longer reply keeps its first findings, which the
+// prompt orders most severe first, and the summary says how many were cut, so one long reply
+// no longer costs the whole review (#1821). Anything else is returned unchanged for
+// findingsProblem to judge.
+export function capFindings(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
+  if (!Array.isArray(result.findings) || result.findings.length <= MAX_FINDINGS) return result;
+  if (typeof result.summary !== 'string') return result;
+  const cut = result.findings.length - MAX_FINDINGS;
+  return {
+    ...result,
+    findings: result.findings.slice(0, MAX_FINDINGS),
+    summary: `${result.summary} Advisory: ${cut} further findings were cut by the five-finding cap.`,
+  };
 }
 
 export function parseJsonText(raw, adapter = 'reviewer') {
