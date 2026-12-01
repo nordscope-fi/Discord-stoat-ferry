@@ -3221,6 +3221,21 @@ def test_review_contract_requires_distinct_structured_verification_outcomes() ->
         "quoted_search_exit_1": True,
         "quoted_program_name": True,
         "unreadable_command_skipped": True,
+        "five_findings": True,
+        "six_findings": False,
+    }
+
+
+def test_review_prompts_carry_the_blocking_bar_and_finding_cap() -> None:
+    result = _run("node", "tests/fixtures/agent_compat_runner.mjs", "review-prompt-bar", "--json")
+
+    assert result.returncode == 0, result.stderr
+    expected = {"bar": True, "one_pass": True, "cap": True, "invites_edge_cases": False}
+    assert json.loads(result.stdout) == {
+        "design": expected,
+        "plan": expected,
+        "chunk": expected,
+        "whole-branch": expected,
     }
 
 
@@ -3998,6 +4013,7 @@ def test_qwen_review_sends_explicit_stream_contract() -> None:
             "properties": {
                 "findings": {
                     "type": "array",
+                    "maxItems": 5,
                     "items": {
                         "type": "object",
                         "additionalProperties": False,

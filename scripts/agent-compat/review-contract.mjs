@@ -18,12 +18,16 @@ export const VERIFICATION_OUTCOME_SCHEMA = {
   required: ['exit_code', 'stdout_contains', 'stdout_excludes'],
 };
 
+// Review threshold, ADR-052: a reply with more findings than this is invalid.
+export const MAX_FINDINGS = 5;
+
 export const FINDINGS_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
     findings: {
       type: 'array',
+      maxItems: MAX_FINDINGS,
       items: {
         type: 'object',
         additionalProperties: false,
@@ -100,20 +104,32 @@ Conventions that matter for review:
 - Every finding must carry a verification command that would actually distinguish the finding
   being true from it being false. It will be run.`;
 
+// ADR-052. Ported from PortalPilot after Codex reviews there blocked repeatedly on invented inputs.
+const BLOCKING_BAR = `A finding blocks only when all three hold: (a) it breaks a named acceptance criterion or
+project rule in the supplied material; (b) it occurs in normal operation, or from input that a
+realistic user or service actually produces, shown by a concrete scenario; (c) the change under
+review introduced it, or it sits in what the change touches. Anything else, including new features,
+extra hardening, style and inputs no real producer emits, is not a finding: name it in one line in
+summary under "Advisory:". Report every finding in this single pass; no later round will look for
+more. Report at most 5 findings, most severe first.`;
+
 const REVIEW_DIRECTIVES = `Focus on the diff and use any full files provided for context. Report only what you are
 confident about. Return an empty findings array if the diff is clean. Every finding must carry a
 verification command that distinguishes the finding being true from being false; the command will
-be run by the caller, so you never need to run it yourself.`;
+be run by the caller, so you never need to run it yourself.
+${BLOCKING_BAR}`;
 
-const DESIGN_DIRECTIVES = `Review the design or plan document. Judge feasibility, fit with the project context above,
-missing edge cases, and whether the tasks are atomic enough to plan and verify on their own.
+const DESIGN_DIRECTIVES = `Review the design or plan document. Judge whether it can deliver its acceptance criteria,
+whether it fits the project context above, and whether the tasks are atomic enough to plan and
+verify on their own. Do not propose new features, redesigns or scope beyond those criteria.
 Report only what you are confident about, and return an empty findings array when the design is
 sound. Set file to the document path or the section name. Every finding must carry a verification
 command that distinguishes the finding being true from being false; the command will be run by the
-caller, so you never need to run it yourself.`;
+caller, so you never need to run it yourself.
+${BLOCKING_BAR}`;
 
 const OUTPUT_DIRECTIVES = `Return only one JSON object with exactly these top-level keys: findings, summary, and
-confidence. confidence is high, medium, or low. findings is an array. Every finding has severity,
+confidence. confidence is high, medium, or low. findings is an array of at most 5 findings. Every finding has severity,
 category, file, line, description, suggestion, and verification. severity is critical, important,
 or minor. category is security, correctness, performance, or maintainability. line is an integer or
 null. verification has command, confirms_if, and refutes_if. confirms_if and refutes_if cannot both
@@ -212,7 +228,7 @@ export function validateFindings(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return false;
   if (!hasExactKeys(result, RESULT_KEYS)) return false;
   if (typeof result.summary !== 'string' || !VALID_CONFIDENCES.has(result.confidence)) return false;
-  if (!Array.isArray(result.findings)) return false;
+  if (!Array.isArray(result.findings) || result.findings.length > MAX_FINDINGS) return false;
   for (const finding of result.findings) {
     if (!finding || typeof finding !== 'object' || Array.isArray(finding)) return false;
     if (!hasExactKeys(finding, FINDING_KEYS)) return false;
