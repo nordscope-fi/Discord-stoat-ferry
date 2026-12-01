@@ -91,6 +91,13 @@ def _shared_status(status: int) -> tuple[CheckStatus, str] | None:
     return None
 
 
+def _discord_shared_status(status: int) -> tuple[CheckStatus, str] | None:
+    """As ``_shared_status``, but a user cannot change Discord's address (#1807)."""
+    if 300 <= status < 400:
+        return "failed", "Discord sent an unexpected redirect, try again later"
+    return _shared_status(status)
+
+
 def _unreachable(exc: aiohttp.ClientError, url: str) -> str:
     """Name only the scheme and host: a path can hold whatever the user typed, a token included."""
     try:
@@ -281,7 +288,7 @@ async def _check_discord(
         _set(found, "discord_token", "failed", _unreachable(exc, _DISCORD_ORIGIN))
         _skip(found, ("discord_server",), "Needs an accepted Discord token")
         return
-    shared = _shared_status(status)
+    shared = _discord_shared_status(status)
     if status == 401:
         _set(found, "discord_token", "failed", "Discord didn't accept this token")
     elif shared is not None:
@@ -307,7 +314,7 @@ async def _check_discord(
     except aiohttp.ClientError as exc:
         _set(found, "discord_server", "failed", _unreachable(exc, _DISCORD_ORIGIN))
         return
-    shared = _shared_status(status)
+    shared = _discord_shared_status(status)
     if status in (403, 404):
         _set(found, "discord_server", "failed", "This token can't see that Discord server")
     elif shared is not None:

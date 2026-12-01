@@ -333,3 +333,15 @@ async def test_no_token_reaches_any_reason_or_log(caplog: pytest.LogCaptureFixtu
         assert DISCORD_TOKEN not in result.reason
     assert TOKEN not in caplog.text
     assert DISCORD_TOKEN not in caplog.text
+
+
+async def test_a_discord_redirect_gets_discord_advice() -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        mocked.get(
+            f"{DISCORD_API}/users/@me", status=302, headers={"Location": "https://evil.test/"}
+        )
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, DISCORD_TOKEN, None))
+    assert found["discord_token"] == CheckResult(
+        "discord_token", "failed", "Discord sent an unexpected redirect, try again later"
+    )
