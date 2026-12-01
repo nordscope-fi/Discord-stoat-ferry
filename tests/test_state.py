@@ -18,6 +18,7 @@ from discord_ferry.state import (
     save_state,
 )
 from tests.stoat_ids import SERVER_ID, stoat_id
+from tests.test_stoat_address import ACCEPTED, REFUSED
 
 
 def test_thread_parent_ids_round_trip_and_default_for_old_state(tmp_path: Path) -> None:
@@ -2359,3 +2360,37 @@ def test_a_role_colour_outcomes_value_that_is_not_a_map_loads_empty(
     raw["role_colour_outcomes"] = bad
     (tmp_path / "state.json").write_text(json.dumps(raw))
     assert load_state(tmp_path).role_colour_outcomes == {}
+
+
+@pytest.mark.parametrize(("address", "_message"), REFUSED)
+def test_late_check_refuses_every_refused_address(address: str, _message: str) -> None:
+    from discord_ferry.state import _service_digest
+
+    with pytest.raises(StateError):
+        _service_digest(address)
+
+
+@pytest.mark.parametrize("address", ACCEPTED)
+def test_late_check_accepts_every_usable_address(address: str) -> None:
+    from discord_ferry.state import _service_digest
+
+    assert len(_service_digest(address)) == 64
+
+
+@pytest.mark.parametrize(
+    ("address", "digest"),
+    [
+        (
+            "https://stoat.chat/api/",
+            "b71085d7e3f6c3bf25dc8218177e5d010eb5e70b330ffc878adcc3a67f6022a1",
+        ),
+        (
+            "http://localhost:14702",
+            "d06924ccee7ec454d0355b78cf09d79f5db5a5cdcafbe44a7eb061ed7e6a00f2",
+        ),
+    ],
+)
+def test_usable_address_keeps_its_saved_fingerprint(address: str, digest: str) -> None:
+    from discord_ferry.state import _service_digest
+
+    assert _service_digest(address) == digest
