@@ -10,13 +10,25 @@ module-level circuit breaker.
 from __future__ import annotations
 
 import asyncio
+import socket
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
+from yarl import URL
 
 from discord_ferry.core.credential_transport import credential_transport_allowed
 from discord_ferry.core.http import new_session, proxy_hint, redact_url, tls_hint
+from discord_ferry.core.lock_marker import (
+    LOCK_EXPIRY_SECONDS,
+    description_too_long_message,
+    lock_marker_text,
+    scan_lock_marker,
+    with_lock_marker,
+)
+from discord_ferry.migrator.api import SERVER_DESCRIPTION_MAX_CHARS
+from discord_ferry.state import is_stoat_id
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -78,8 +90,13 @@ def _shared_status(status: int) -> tuple[CheckStatus, str] | None:
 
 
 def _unreachable(exc: aiohttp.ClientError, url: str) -> str:
-    hint = proxy_hint(exc, target=url) or tls_hint(exc) or ""
-    return f"Couldn't reach {redact_url(url)}{hint}"
+    """Name only the scheme and host: a path can hold whatever the user typed, a token included."""
+    try:
+        shown = redact_url(URL(url).origin())
+    except ValueError:
+        shown = "this address"
+    hint = proxy_hint(exc, target=shown) or tls_hint(exc) or ""
+    return f"Couldn't reach {shown}{hint}"
 
 
 async def _get(
@@ -165,6 +182,81 @@ async def _check_stoat(
     if not server_id:
         _skip(found, _SERVER_CHECKS, "No existing server ID entered")
         return
+    user_id = body.get("_id") if isinstance(body, dict) else None
+    await _check_server(session, base, token, server_id, user_id, found)
+
+
+async def _check_server(
+    session: aiohttp.ClientSession,
+    base: str,
+    token: str,
+    server_id: str,
+    user_id: object,
+    found: Found,
+) -> None:
+    if not is_stoat_id(server_id):
+        # Never put an arbitrary typed value, such as a mistakenly pasted token, into a
+        # request path where server and proxy logs would record it.
+        _set(found, "stoat_server", "failed", "This doesn't look like a Stoat server ID")
+        _skip(found, ("stoat_rights", "stoat_description"), "Needs the server")
+        return
+    url = f"{base}/servers/{server_id}"
+    try:
+        status, body = await _get(session, url, {"x-session-token": token})
+    except aiohttp.ClientError as exc:
+        _set(found, "stoat_server", "failed", _unreachable(exc, url))
+        _skip(found, ("stoat_rights", "stoat_description"), "Needs the server")
+        return
+    shared = _shared_status(status)
+    if status == 404:
+        _set(found, "stoat_server", "failed", "No server with this ID")
+    elif status in (401, 403):
+        _set(found, "stoat_server", "failed", "This account can't see that server")
+    elif shared is not None:
+        _set(found, "stoat_server", *shared)
+    elif status != 200 or not isinstance(body, dict):
+        _set(found, "stoat_server", "failed", f"Unexpected problem (HTTP {status})")
+    else:
+        _set(found, "stoat_server", "passed", "The server exists")
+    if found["stoat_server"].status != "passed" or not isinstance(body, dict):
+        _skip(found, ("stoat_rights", "stoat_description"), "Needs the server")
+        return
+
+    if isinstance(user_id, str) and body.get("owner") == user_id:
+        _set(found, "stoat_rights", "passed", "You own this server")
+    else:
+        _set(
+            found,
+            "stoat_rights",
+            "warning",
+            "Can't confirm this account's rights here; owning the server is the supported setup",
+        )
+
+    description = body.get("description") or ""
+    if not isinstance(description, str):
+        description = ""
+    now = datetime.now(UTC).timestamp()
+    scan = scan_lock_marker(description, now)
+    if scan.lock_age is not None and scan.lock_age < LOCK_EXPIRY_SECONDS:
+        _set(
+            found,
+            "stoat_description",
+            "warning",
+            f"Another migration is using this server (lock set {int(scan.lock_age)} seconds ago)",
+        )
+        return
+    if scan.lock_age is not None:
+        description = scan.without_marker
+    candidate = with_lock_marker(description, lock_marker_text(int(now), socket.gethostname()))
+    if len(candidate) > SERVER_DESCRIPTION_MAX_CHARS:
+        _set(
+            found,
+            "stoat_description",
+            "failed",
+            description_too_long_message(len(description), SERVER_DESCRIPTION_MAX_CHARS),
+        )
+    else:
+        _set(found, "stoat_description", "passed", "Room for the migration lock")
 
 
 async def _guarded(group: tuple[CheckName, ...], found: Found, check: Awaitable[None]) -> None:
