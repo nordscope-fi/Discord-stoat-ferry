@@ -1221,9 +1221,8 @@ def setup_page() -> None:
                         check_btn.props(remove="loading")
 
                 async def _run_check() -> None:
-                    stoat_url, token, server_id, discord_token, discord_server = (
-                        _connection_values()
-                    )
+                    started_with = _connection_values()
+                    stoat_url, token, server_id, discord_token, discord_server = started_with
                     if token:
                         register_secret("stoat", token)
                     if discord_token:
@@ -1235,10 +1234,22 @@ def setup_page() -> None:
                         discord_token or None,
                         discord_server or None,
                     )
+                    if _connection_values() != started_with:
+                        return  # the fields changed while checking; never show old values
                     _render_check_results(check_results, results)
 
                 check_btn = ui.button("Check connection", on_click=_on_check_click).props("outline")
                 check_results = ui.column().classes("w-full gap-0")
+                for connection_field in (
+                    mode_toggle,
+                    server_toggle,
+                    custom_url_input,
+                    token_input,
+                    server_id_input,
+                    discord_token_input,
+                    discord_server_input,
+                ):
+                    connection_field.on_value_change(lambda _event: check_results.clear())
 
                 ui.button("Continue", on_click=_on_validate_click).classes("w-full mt-2").props(
                     "color=amber-7 text-color=white unelevated"

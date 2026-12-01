@@ -97,3 +97,36 @@ async def test_two_rapid_presses_start_one_check(
     release.set()
     await user.should_see("Stoat address: ok")
     assert calls == 1
+
+
+async def test_results_cleared_when_a_field_changes(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _fake(*_args: Any) -> list[CheckResult]:
+        return _all("passed")
+
+    monkeypatch.setattr("discord_ferry.gui.check_connection", _fake)
+    await user.open("/")
+    user.find("Check connection").click()
+    await user.should_see("Stoat address: ok")
+    _input(user, "Stoat user token").set_value("changed")
+    await user.should_not_see("Stoat address: ok")
+
+
+async def test_late_result_for_old_values_is_discarded(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = asyncio.Event()
+
+    async def _fake(*_args: Any) -> list[CheckResult]:
+        await release.wait()
+        return _all("passed")
+
+    monkeypatch.setattr("discord_ferry.gui.check_connection", _fake)
+    await user.open("/")
+    user.find("Check connection").click()
+    await asyncio.sleep(0.05)
+    _input(user, "Stoat user token").set_value("changed")
+    release.set()
+    await asyncio.sleep(0.1)
+    await user.should_not_see("Stoat address: ok")
