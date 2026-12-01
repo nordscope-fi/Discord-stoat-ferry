@@ -14,6 +14,7 @@ from uuid import uuid4
 from discord_ferry.core.atomicio import atomic_write_text, ensure_output_subdir
 from discord_ferry.core.permissions import PermissionRuntime
 from discord_ferry.core.security import scrub_document
+from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.errors import StateError
 
 DeliveryFamily = Literal["ordinary", "merged", "header", "separator", "forum_index"]
@@ -546,14 +547,10 @@ def _delivery_map(value: object, *, messages: bool = False) -> dict[str, str]:
 
 def _service_digest(stoat_url: str) -> str:
     try:
-        if not isinstance(stoat_url, str) or any(ord(c) < 33 or ord(c) == 127 for c in stoat_url):
+        if not isinstance(stoat_url, str) or stoat_address_problem(stoat_url) is not None:
             raise ValueError
         parsed = urlsplit(stoat_url)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or (parsed.username is not None or parsed.query or parsed.fragment)
-        ):
+        if not parsed.hostname:  # narrows the type; the shared rule already refused this
             raise ValueError
         host = parsed.hostname.lower()
         authority = f"[{host}]" if ":" in host else host
