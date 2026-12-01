@@ -16,6 +16,7 @@ from discord_ferry.core.lock_marker import (
     lock_marker_text,
     with_lock_marker,
 )
+from discord_ferry.discord.client import DISCORD_API
 from discord_ferry.migrator import api as api_module
 from discord_ferry.migrator import connection_check
 from discord_ferry.migrator.api import SERVER_DESCRIPTION_MAX_CHARS
@@ -242,3 +243,93 @@ async def test_failure_reason_names_only_the_host(monkeypatch: pytest.MonkeyPatc
         )
         found = _by_name(await check_connection(STOAT_URL, TOKEN, SERVER, None, None))
     assert found["stoat_server"].reason == "Couldn't reach https://api.test via https://api.test"
+
+
+DISCORD_TOKEN = "discord-secret-token-value"
+GUILD = "123456789012345678"
+
+
+def _stoat_ok(mocked: aioresponses) -> None:
+    mocked.get(f"{STOAT_URL}/", payload=ROOT)
+    mocked.get(f"{STOAT_URL}/users/@me", payload={"_id": "U1"})
+
+
+async def test_discord_token_and_guild_pass() -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        mocked.get(f"{DISCORD_API}/users/@me", payload={"id": "D1"})
+        mocked.get(f"{DISCORD_API}/guilds/{GUILD}", payload={"id": GUILD})
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, DISCORD_TOKEN, GUILD))
+    assert found["discord_token"].status == "passed"
+    assert found["discord_server"].status == "passed"
+
+
+async def test_rejected_discord_token_skips_the_guild() -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        mocked.get(f"{DISCORD_API}/users/@me", status=401, body=DISCORD_TOKEN)
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, DISCORD_TOKEN, GUILD))
+    assert found["discord_token"] == CheckResult(
+        "discord_token", "failed", "Discord didn't accept this token"
+    )
+    assert found["discord_server"].status == "skipped"
+
+
+@pytest.mark.parametrize("status", [403, 404])
+async def test_token_cannot_see_the_guild(status: int) -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        mocked.get(f"{DISCORD_API}/users/@me", payload={"id": "D1"})
+        mocked.get(f"{DISCORD_API}/guilds/{GUILD}", status=status)
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, DISCORD_TOKEN, GUILD))
+    assert found["discord_server"] == CheckResult(
+        "discord_server", "failed", "This token can't see that Discord server"
+    )
+
+
+@pytest.mark.parametrize("pasted", ["a-token-pasted-into-the-guild-field", "0", "12345"])
+async def test_malformed_discord_server_id_is_refused_without_a_request(pasted: str) -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        mocked.get(f"{DISCORD_API}/users/@me", payload={"id": "D1"})
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, DISCORD_TOKEN, pasted))
+        requested = _requested(mocked)
+    assert found["discord_server"] == CheckResult(
+        "discord_server", "failed", "This doesn't look like a Discord server ID"
+    )
+    assert not any("/guilds/" in url for (_method, url) in requested)
+
+
+async def test_discord_token_without_server_id() -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        mocked.get(f"{DISCORD_API}/users/@me", payload={"id": "D1"})
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, DISCORD_TOKEN, None))
+        requested = _requested(mocked)
+    assert found["discord_token"].status == "passed"
+    assert found["discord_server"].status == "skipped"
+    assert not any("/guilds/" in url for (_method, url) in requested)
+
+
+async def test_no_discord_token_skips_both() -> None:
+    with aioresponses() as mocked:
+        _stoat_ok(mocked)
+        found = _by_name(await check_connection(STOAT_URL, TOKEN, None, None, GUILD))
+        requested = _requested(mocked)
+    assert found["discord_token"].status == "skipped"
+    assert found["discord_server"].status == "skipped"
+    assert not any("discord.com" in url for (_method, url) in requested)
+
+
+async def test_no_token_reaches_any_reason_or_log(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("DEBUG")
+    with aioresponses() as mocked:
+        mocked.get(f"{STOAT_URL}/", payload=ROOT)
+        mocked.get(f"{STOAT_URL}/users/@me", status=500, body=f"{TOKEN} {DISCORD_TOKEN}")
+        mocked.get(f"{DISCORD_API}/users/@me", status=500, body=f"{TOKEN} {DISCORD_TOKEN}")
+        results = await check_connection(STOAT_URL, TOKEN, SERVER, DISCORD_TOKEN, GUILD)
+    for result in results:
+        assert TOKEN not in result.reason
+        assert DISCORD_TOKEN not in result.reason
+    assert TOKEN not in caplog.text
+    assert DISCORD_TOKEN not in caplog.text
