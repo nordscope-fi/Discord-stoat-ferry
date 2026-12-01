@@ -33,6 +33,7 @@ from discord_ferry.core.engine import PHASE_ORDER, run_migration, run_rollback
 from discord_ferry.core.http import format_proxy_notices, new_session
 from discord_ferry.core.logging_setup import configure_logging
 from discord_ferry.core.security import register_secret, sanitize_secrets
+from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.discord import refresh_permission_metadata
 from discord_ferry.errors import ExportError, MigrationError, PermissionSafetyError, StateError
 from discord_ferry.feedback import FeedbackInterface
@@ -681,6 +682,13 @@ def _compute_summary(exports: list[DCEExport]) -> dict[str, int | str]:
     }
 
 
+def _stoat_address_field_error(value: str) -> str | None:
+    """Message under the Stoat address field: empty first, then the shared rule (#1807)."""
+    if not value.strip():
+        return "Enter your Stoat address"
+    return stoat_address_problem(value.strip())
+
+
 def _resolve_stoat_url(toggle_value: str, custom_url_value: str) -> str:
     """Return the Stoat API URL based on toggle state."""
     if (toggle_value or "official") == "official":
@@ -1003,7 +1011,7 @@ def setup_page() -> None:
                         label="Stoat API URL",
                         placeholder="https://your-instance.example.com",
                         value=str(storage.get("custom_stoat_url", "")),
-                        validation={"Enter your Stoat address": lambda value: bool(value.strip())},
+                        validation=_stoat_address_field_error,
                     )
                     .classes("w-full")
                     .bind_visibility_from(server_toggle, "value", value="self-hosted")
@@ -1181,10 +1189,11 @@ def setup_page() -> None:
 
                     if toggle_val == "self-hosted" and not stoat_url:
                         missing.append("Stoat API URL")
-                    elif toggle_val == "self-hosted" and not stoat_url.startswith(
-                        ("http://", "https://")
+                    elif (
+                        toggle_val == "self-hosted"
+                        and (problem := stoat_address_problem(stoat_url)) is not None
                     ):
-                        error_label.set_text("Stoat API URL must start with http:// or https://")
+                        error_label.set_text(problem)
                         return
                     if not token:
                         missing.append("Stoat user token")

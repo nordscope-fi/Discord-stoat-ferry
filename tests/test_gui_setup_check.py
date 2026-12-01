@@ -385,3 +385,48 @@ async def test_an_unreadable_file_name_is_scrubbed(user: User, tmp_path: Path) -
     assert error is not None
     assert error.startswith("Could not read '")
     assert secret not in error
+
+
+_Q_MESSAGE = "The Stoat address must not contain '?'. Remove it and everything after it."
+
+
+def _self_hosted(user: User) -> None:
+    for element in user.find(kind=ui.toggle).elements:
+        if "self-hosted" in element.options:
+            element.set_value("self-hosted")
+            return
+    raise AssertionError("no Stoat instance toggle")
+
+
+async def test_address_field_shows_the_rule_while_typing(user: User) -> None:
+    await user.open("/")
+    _self_hosted(user)
+    field = _input(user, "Stoat API URL")
+    field.set_value("https://s.example/api#x")
+    assert field.error == (
+        "The Stoat address must not contain '#'. Remove it and everything after it."
+    )
+    field.set_value("https://stoat.chat/api")
+    assert field.error is None
+    field.set_value("")
+    assert field.error == "Enter your Stoat address"
+
+
+async def test_continue_refuses_an_unusable_address(user: User) -> None:
+    await user.open("/")
+    _self_hosted(user)
+    _input(user, "Stoat API URL").set_value("https://s.example/api?x=1")
+    user.find("I acknowledge").click()
+    user.find("Continue").click()
+    await user.should_see(_Q_MESSAGE)
+    await user.should_see("Check connection")
+
+
+async def test_check_button_shows_the_refusal(user: User) -> None:
+    await user.open("/")
+    _self_hosted(user)
+    _input(user, "Stoat API URL").set_value("https://s.example/api?x=1")
+    with aioresponses():
+        user.find("Check connection").click()
+        await user.should_see(f"Stoat address: {_Q_MESSAGE}")
+        await user.should_see("Stoat token: Needs a usable Stoat address")
