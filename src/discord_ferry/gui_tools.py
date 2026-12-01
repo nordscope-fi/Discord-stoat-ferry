@@ -22,6 +22,7 @@ from discord_ferry.config import FerryConfig
 from discord_ferry.core.engine import run_build, run_repair, run_retry_failed
 from discord_ferry.core.http import describe_proxy, describe_trust, format_proxy_notices
 from discord_ferry.core.security import register_secret, sanitize_secrets
+from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.discord import read_cached_metadata
 from discord_ferry.errors import (
     BlueprintValidationError,
@@ -252,6 +253,19 @@ def _safe_push(push: Callable[[str], None], line: str) -> None:
     push(sanitize_secrets(line))
 
 
+def _refused_address(push: Callable[[str], None], stoat_url: str) -> bool:
+    """Show why ``stoat_url`` is unusable in the page log and a warning (#1807).
+
+    Returns True when the address is refused, so the caller stops before any run.
+    """
+    problem = stoat_address_problem(stoat_url)
+    if problem is None:
+        return False
+    _safe_push(push, problem)
+    ui.notify(problem, type="warning")
+    return True
+
+
 def run_tool(
     client: Any,
     log_push: Callable[[str], None],
@@ -411,6 +425,8 @@ def check_page() -> None:
                 ui.notify("Enter your Stoat token", type="warning")
                 return
             stoat_url = stoat_url_input.value.strip()
+            if _refused_address(log.push, stoat_url):
+                return
             output_dir = Path(dir_input.value)
             for line in prepare_tool_call(token):
                 _safe_push(log.push, line)
@@ -495,6 +511,8 @@ def repair_page() -> None:
                 ui.notify("Enter your Stoat token", type="warning")
                 return
             stoat_url = stoat_url_input.value.strip()
+            if _refused_address(log.push, stoat_url):
+                return
             output_dir = Path(dir_input.value)
             for line in prepare_tool_call(token):
                 _safe_push(log.push, line)
@@ -566,6 +584,8 @@ def retry_page() -> None:
                 ui.notify("Enter your Stoat token", type="warning")
                 return
             stoat_url = stoat_url_input.value.strip()
+            if _refused_address(log.push, stoat_url):
+                return
             output_dir = Path(dir_input.value)
             for line in prepare_tool_call(token):
                 _safe_push(log.push, line)
@@ -660,6 +680,8 @@ def probe_page() -> None:
                 ui.notify("Enter your Stoat token", type="warning")
                 return
             stoat_url = stoat_url_input.value.strip()
+            if _refused_address(log.push, stoat_url):
+                return
             for line in prepare_tool_call(token):
                 _safe_push(log.push, line)
 
@@ -820,6 +842,8 @@ def build_page() -> None:
                 ui.notify("Enter your Stoat token", type="warning")
                 return
             stoat_url = stoat_url_input.value.strip()
+            if _refused_address(log.push, stoat_url):
+                return
             for line in prepare_tool_call(token):
                 _safe_push(log.push, line)
 

@@ -1473,6 +1473,7 @@ async def test_check_page_uses_real_tab_token_after_connect(user: User, tmp_path
         with user.client:
             app.storage.tab["token"] = _TOKEN
         user.find("Output directory").elements.pop().set_value(str(tmp_path))
+        user.find("Stoat URL").elements.pop().set_value("https://api.test")
         user.find("Run check").click()
         await user.should_see("Check passed.")
 
@@ -1511,6 +1512,7 @@ async def test_check_page_prefers_entered_token_to_real_tab_token(
         with user.client:
             app.storage.tab["token"] = _TOKEN
         user.find("Output directory").elements.pop().set_value(str(tmp_path))
+        user.find("Stoat URL").elements.pop().set_value("https://api.test")
         user.find("Stoat token").elements.pop().set_value(entered)
         user.find("Run check").click()
         await user.should_see("Check passed.")
@@ -1796,3 +1798,73 @@ async def test_repair_declined_table_pages_only_above_25_rows(
     assert isinstance(table, ui.table)
     assert table.pagination == {"rowsPerPage": rows_per_page}
     assert len(table.rows) == count
+
+
+_Q_MESSAGE = "The Stoat address must not contain '?'. Remove it and everything after it."
+_PROBE_SERVER = "01HZY3J5Q8K7M2N4P6R8T0V2W4"
+
+
+@pytest.mark.parametrize(
+    ("route", "button", "worker", "needs"),
+    [
+        ("/tools/check", "Run check", "run_check", None),
+        ("/tools/repair", "Run repair", "run_repair", "export"),
+        ("/tools/retry", "Run retry", "run_retry_failed", "export"),
+        ("/tools/probe", "Run probe", "run_probe", "server"),
+        ("/tools/build", "Build server", "run_build", "template"),
+    ],
+)
+async def test_tool_page_refuses_an_unusable_address(
+    user: User,
+    user_store: dict[str, object],
+    tab_store: dict[str, object],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    button: str,
+    worker: str,
+    needs: str | None,
+) -> None:
+    from discord_ferry import gui_tools
+
+    calls: list[object] = []
+    monkeypatch.setattr(gui_tools, worker, lambda *a, **_k: calls.append(a))
+    user_store.update({"stoat_url": "https://s.example/api?x=1", "output_dir": str(tmp_path)})
+    tab_store["token"] = _TOKEN
+    await user.open(route)
+    if needs == "export":
+        field = user.find("Export directory (the original DCE export)").elements.pop()
+        field.set_value(str(tmp_path))
+    elif needs == "server":
+        user.find("Throwaway test server ID").elements.pop().set_value(_PROBE_SERVER)
+    elif needs == "template":
+        user.find("Template").elements.pop().set_value("gaming")
+    user.find(button).click()
+    await user.should_see(_Q_MESSAGE)
+    assert calls == []
+
+
+async def test_tool_page_trims_a_usable_address(
+    user: User,
+    user_store: dict[str, object],
+    tab_store: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from discord_ferry import gui_tools
+
+    received: list[str] = []
+
+    async def _fake(stoat_url: str, *_a: object, **_k: object) -> None:
+        received.append(stoat_url)
+
+    monkeypatch.setattr(gui_tools, "run_probe", _fake)
+    user_store["stoat_url"] = "  https://stoat.chat/api  "
+    tab_store["token"] = _TOKEN
+    await user.open("/tools/probe")
+    user.find("Throwaway test server ID").elements.pop().set_value(_PROBE_SERVER)
+    user.find("Run probe").click()
+    for _ in range(50):
+        if received:
+            break
+        await asyncio.sleep(0.02)
+    assert received == ["https://stoat.chat/api"]
