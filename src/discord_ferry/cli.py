@@ -34,6 +34,7 @@ from discord_ferry.core.engine import (
 from discord_ferry.core.http import format_proxy_notices, new_session
 from discord_ferry.core.logging_setup import configure_logging
 from discord_ferry.core.security import register_secret, sanitize_secrets, strip_control
+from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.discord import (
     load_bound_discord_metadata,
     read_cached_metadata,
@@ -472,6 +473,21 @@ class _ProgressTracker:
         )
 
 
+def _check_stoat_url(_ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    """Refuse a Stoat address Ferry cannot build requests from (#1807).
+
+    A missing or empty value passes through so each command keeps its own "required"
+    message. An option Click marks required has no such message, so an empty value
+    there (``--stoat-url "$STOAT_URL"`` with the variable unset) is refused here.
+    """
+    if value is None or (value == "" and not param.required):
+        return value
+    problem = stoat_address_problem(value)
+    if problem is not None:
+        raise click.BadParameter(problem)
+    return value
+
+
 # ---------------------------------------------------------------------------
 # Click commands
 # ---------------------------------------------------------------------------
@@ -492,7 +508,13 @@ _common_options = [
     click.option(
         "--discord-server", envvar="DISCORD_SERVER_ID", default=None, help="Discord server ID"
     ),
-    click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL"),
+    click.option(
+        "--stoat-url",
+        envvar="STOAT_URL",
+        default=None,
+        callback=_check_stoat_url,
+        help="Stoat API base URL",
+    ),
     click.option(
         "--token",
         envvar="STOAT_TOKEN",
@@ -900,7 +922,13 @@ def validate(export_dir: str, rate_limit: float) -> None:
     default=None,
     help="Path to a blueprint JSON file",
 )
-@click.option("--stoat-url", envvar="STOAT_URL", required=True, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    required=True,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",
@@ -1250,7 +1278,13 @@ class _RollbackProgressTracker:
     required=True,
     help="Directory containing state.json from the migration to roll back",
 )
-@click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    default=None,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",
@@ -1361,7 +1395,13 @@ def rollback_cmd(
 
 
 @main.command(name="probe")
-@click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    default=None,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",
@@ -1476,7 +1516,13 @@ def refresh_permissions_cmd(output_dir: str, export_dir: str, discord_server_id:
 
 @main.command(name="check")
 @click.argument("output_dir", type=click.Path(exists=True))
-@click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    default=None,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",
@@ -1640,7 +1686,13 @@ def _render_check_report(report: CheckReport, thread_strategy: str = "") -> None
     required=True,
     help="The DCE export directory the original migration used",
 )
-@click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    default=None,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",
@@ -1797,7 +1849,13 @@ def _emit_repair_json(
     required=True,
     help="The DCE export directory the original migration used",
 )
-@click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    default=None,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",
@@ -1959,7 +2017,13 @@ def repair_cmd(
     required=True,
     help="The DCE export directory the original migration used",
 )
-@click.option("--stoat-url", envvar="STOAT_URL", default=None, help="Stoat API base URL")
+@click.option(
+    "--stoat-url",
+    envvar="STOAT_URL",
+    default=None,
+    callback=_check_stoat_url,
+    help="Stoat API base URL",
+)
 @click.option(
     "--token",
     envvar="STOAT_TOKEN",

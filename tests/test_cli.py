@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -12,12 +13,15 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 
 import certifi
+import click
 import pytest
 from click.testing import CliRunner
 
+import discord_ferry.cli as cli_module
 from discord_ferry.cli import main
 from discord_ferry.core.http import reset_http_state
 from discord_ferry.errors import MigrationError
+from discord_ferry.migrator.connection_check import check_connection
 from discord_ferry.migrator.verify import CheckReport, RepairOutcome
 from discord_ferry.state import FailedMessage, MigrationState
 from tests.stoat_ids import SERVER_ID, stoat_id
@@ -1832,7 +1836,7 @@ def test_no_create_invite_flag_threads_to_config(runner: CliRunner) -> None:
                 "--export-dir",
                 FIXTURES_DIR,
                 "--stoat-url",
-                "u",
+                "https://api.test",
                 "--token",
                 "t",
                 "--no-create-invite",
@@ -1850,7 +1854,16 @@ def test_create_invite_default_true(runner: CliRunner) -> None:
     with patch("discord_ferry.cli.run_migration", mock_engine):
         runner.invoke(
             main,
-            ["migrate", "--export-dir", FIXTURES_DIR, "--stoat-url", "u", "--token", "t", "--yes"],
+            [
+                "migrate",
+                "--export-dir",
+                FIXTURES_DIR,
+                "--stoat-url",
+                "https://api.test",
+                "--token",
+                "t",
+                "--yes",
+            ],
             catch_exceptions=False,
         )
     config: FerryConfig = mock_engine.call_args[0][0]
@@ -5132,3 +5145,125 @@ def test_a_refused_export_file_is_reported_without_a_traceback(
     assert result.exit_code == 1
     assert "chan.json is nested too deeply to load" in result.output
     assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+_BAD = "https://s.example/api?x=1"
+_Q_MESSAGE = "The Stoat address must not contain '?'. Remove it and everything after it."
+_PROBE_SERVER = "01HZY3J5Q8K7M2N4P6R8T0V2W4"
+
+
+def test_every_stoat_url_option_checks_the_address() -> None:
+    seen: list[tuple[str | None, object]] = []
+
+    def walk(command: click.Command) -> None:
+        for param in command.params:
+            if isinstance(param, click.Option) and param.name == "stoat_url":
+                seen.append((command.name, param.callback))
+        for sub in getattr(command, "commands", {}).values():
+            walk(sub)
+
+    walk(cli_module.main)
+    assert len(seen) >= 8, seen
+    assert all(callback is cli_module._check_stoat_url for _, callback in seen), seen
+
+
+def test_migrate_refuses_before_any_export_work(runner: CliRunner) -> None:
+    mock_engine = _make_mock_engine()
+    with (
+        patch("discord_ferry.cli.run_migration", mock_engine),
+        patch("discord_ferry.cli.parse_export_directory") as parse,
+    ):
+        result = runner.invoke(
+            main,
+            [
+                "migrate",
+                "--export-dir",
+                FIXTURES_DIR,
+                "--stoat-url",
+                "https://s.example/api?",
+                "--token",
+                "t",
+            ],
+        )
+    assert result.exit_code == 2
+    assert "Invalid value for '--stoat-url'" in result.output
+    assert _Q_MESSAGE in " ".join(result.output.split())
+    mock_engine.assert_not_called()
+    parse.assert_not_called()
+
+
+def test_probe_refuses_a_fragment(runner: CliRunner) -> None:
+    with patch("discord_ferry.migrator.probe.run_probe") as probe:
+        result = runner.invoke(
+            main,
+            [
+                "probe",
+                "--stoat-url",
+                "https://s.example/api#x",
+                "--token",
+                "t",
+                "--test-server-id",
+                _PROBE_SERVER,
+            ],
+        )
+    assert result.exit_code == 2
+    assert "must not contain '#'" in result.output
+    probe.assert_not_called()
+
+
+def test_stoat_url_setting_is_checked_and_not_echoed(runner: CliRunner, tmp_path: Path) -> None:
+    out, export = tmp_path / "out", tmp_path / "export"
+    out.mkdir()
+    export.mkdir()
+    result = runner.invoke(
+        main,
+        ["backfill-roles", str(out), "--export-dir", str(export), "--token", "t"],
+        env={"STOAT_URL": "https://user:pw@s.example/api"},
+    )
+    assert result.exit_code == 2
+    assert "must not contain a login name or password" in result.output
+    assert "user:pw" not in result.output
+
+
+def test_usable_address_reaches_the_probe_unchanged(runner: CliRunner) -> None:
+    received: list[str] = []
+
+    async def _fake(stoat_url: str, *_args: object, **_kwargs: object) -> object:
+        received.append(stoat_url)
+        raise RuntimeError("stop after recording")
+
+    with patch("discord_ferry.migrator.probe.run_probe", _fake):
+        runner.invoke(
+            main,
+            [
+                "probe",
+                "--stoat-url",
+                "https://stoat.chat/api",
+                "--token",
+                "t",
+                "--test-server-id",
+                _PROBE_SERVER,
+            ],
+        )
+    assert received == ["https://stoat.chat/api"]
+
+
+@pytest.mark.parametrize("address", [_BAD, "https://s.example/api#", "ftp://s.example/api"])
+def test_cli_and_connection_check_give_the_same_message(runner: CliRunner, address: str) -> None:
+    result = runner.invoke(
+        main,
+        ["probe", "--stoat-url", address, "--token", "t", "--test-server-id", _PROBE_SERVER],
+    )
+    results = asyncio.run(check_connection(address, "t", None, None, None))
+    reason = next(r.reason for r in results if r.name == "stoat_address")
+    assert reason in " ".join(result.output.split())
+
+
+def test_build_refuses_an_empty_address(runner: CliRunner) -> None:
+    with patch("discord_ferry.core.engine.run_build") as build:
+        result = runner.invoke(
+            main, ["build", "--stoat-url", "", "--token", "t", "--template", "gaming"]
+        )
+    assert result.exit_code == 2
+    assert "must start with http:// or https://" in result.output
+    build.assert_not_called()
