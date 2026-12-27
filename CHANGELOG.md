@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-27
+
 ### Added
 
 - The setup page has a **Check connection** button. One press checks the Stoat address and token, an existing server (it exists, you own it, and its description has room for the migration lock), and the Discord token and server. Each check makes one read-only request and follows no redirect, a server ID that is not a valid id is refused without any request, and the whole check stops after 15 seconds. Empty required fields and an export folder with no usable export are flagged while you type, without any network request (#1668).
