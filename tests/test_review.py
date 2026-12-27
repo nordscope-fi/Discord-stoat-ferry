@@ -63,7 +63,7 @@ def test_basic_summary() -> None:
     assert summary.channel_count == 2
     assert summary.message_count == 150
     assert summary.has_permissions is False
-    assert "permissions" in summary.warnings[0].lower()
+    assert "no permission details" in summary.warnings[0].lower()
 
 
 def test_with_metadata() -> None:
@@ -81,7 +81,7 @@ def test_with_metadata() -> None:
     summary = build_review_summary(exports, discord_metadata=meta)
     assert summary.has_permissions is True
     assert summary.nsfw_channel_count == 1
-    assert not any("permissions" in w.lower() for w in summary.warnings)
+    assert not any("permission details" in w.lower() for w in summary.warnings)
 
 
 def test_empty_exports() -> None:
@@ -162,7 +162,7 @@ def test_no_warnings_when_metadata_provided() -> None:
     summary = build_review_summary(exports, discord_metadata=meta)
     assert summary.has_permissions is True
     # No "No Discord token" warning
-    assert not any("permissions" in w.lower() for w in summary.warnings)
+    assert not any("permission details" in w.lower() for w in summary.warnings)
 
 
 def test_user_override_count_from_metadata() -> None:

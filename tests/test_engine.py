@@ -3496,8 +3496,8 @@ async def test_no_discord_token_emits_warning(tmp_path: Path) -> None:
         (
             "export",
             "warning",
-            "No Discord token — permission overrides will not be migrated. "
-            "Private channels may become publicly visible on Stoat.",
+            "No Discord token. Ferry uses the permission details saved for this server. "
+            "If there are none, a real migration stops before it creates anything on Stoat.",
         )
     ]
 

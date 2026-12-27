@@ -35,6 +35,7 @@ from discord_ferry.core.logging_setup import configure_logging
 from discord_ferry.core.security import register_secret, sanitize_secrets
 from discord_ferry.core.stoat_address import stoat_address_problem
 from discord_ferry.discord import refresh_permission_metadata
+from discord_ferry.discord.metadata import read_cached_metadata, validate_permission_source
 from discord_ferry.errors import ExportError, MigrationError, PermissionSafetyError, StateError
 from discord_ferry.feedback import FeedbackInterface
 from discord_ferry.feedback_gui import (
@@ -486,7 +487,7 @@ def _clear_tokens(storage: MutableMapping[str, Any], keys: Iterable[str]) -> Non
 
     Total and non-throwing: a missing key is a no-op (``storage.pop(k, None)``),
     so this is idempotent and safe on any path (dry-run, partially-populated
-    storage, repeat calls). Cleanup ownership: the export phase clears only
+    storage, repeat calls). Cleanup ownership: a failed or cancelled export clears
     ``discord_token``; the terminal migration screen clears
     ``_SESSION_TOKEN_KEYS`` (both tokens).
     """
@@ -770,6 +771,36 @@ def _detect_cached_exports(export_dir: Path) -> dict[str, int] | None:
         return None
     total_size = sum(f.stat().st_size for f in json_files)
     return {"file_count": len(json_files), "total_size": total_size}
+
+
+def _needs_discord_token(storage: Mapping[str, Any], exports: list[DCEExport]) -> bool:
+    """True when the migration would stop without a Discord token (#1837).
+
+    The engine reads thread facts live, and creates no channel without saved permission
+    details that cover it. This only decides when to ask; the engine still checks.
+    """
+    min_thread_messages = _coerce_advanced_settings(storage)["min_thread_messages"]
+    selected = [
+        export
+        for export in exports
+        if export.channel.type != 4
+        and not (
+            export.is_thread
+            and (storage.get("skip_threads") or export.message_count < min_thread_messages)
+        )
+    ]
+    if any(export.is_thread for export in selected):
+        return True
+    if storage.get("dry_run"):
+        return False
+    meta = read_cached_metadata(
+        _selected_output_dir(storage),
+        export_guild_ids={export.guild.id for export in exports},
+        configured_guild_id=storage.get("discord_server_id") or None,
+    ).meta
+    return meta is None or bool(
+        validate_permission_source(meta, frozenset(export.channel.id for export in selected))
+    )
 
 
 def _should_auto_export(cached: dict[str, int] | None) -> bool:
@@ -1406,14 +1437,11 @@ async def export_page() -> None:
                     "text-sm text-gray-500 text-center mb-4"
                 )
                 with ui.row().classes("w-full justify-center gap-4 mt-2"):
-                    # Use Cached: skip export, clear the now-unneeded Discord token
-                    # (mirrors the export finally's discord-only clear — no skip-path
-                    # leak; the Stoat token survives for /validate). The client is
-                    # connected during a click, so the tab-store access is safe.
+                    # Use Cached: skip export. Both tokens stay in the memory-only tab
+                    # store, because the migration reads permissions from Discord (#1837).
                     def _use_cached() -> None:
                         if refresh_running:
                             return
-                        _clear_tokens(app.storage.tab, ("discord_token",))
                         refresh_token_input.set_value("")
                         ui.navigate.to("/validate")
 
@@ -1616,6 +1644,7 @@ async def export_page() -> None:
             validate_discord_token,
         )
 
+        exported = False
         with client:
             try:
                 # Before any network call: the first three (validate_discord_token,
@@ -1676,6 +1705,7 @@ async def export_page() -> None:
                     )
                 )
                 await run_dce_export(config, dce_path, on_export_event)
+                exported = True
 
                 on_export_event(
                     _MigrationEvent(
@@ -1705,16 +1735,14 @@ async def export_page() -> None:
                 on_export_event(_MigrationEvent(phase="export", status="error", message=str(exc)))
                 ui.notify(f"Export failed: {exc}", type="negative")
             finally:
-                # Clear ONLY the Discord token here — export is its sole consumer.
-                # The Stoat token MUST survive for /migrate (which reads it from the
-                # tab store). The pre-migration page guards now check export_dir/
-                # stoat_url, and migrate re-checks the tab token after connected(), so
-                # clearing the Discord token here no longer bounces the user. Tokens
+                # A finished export keeps both tokens for /migrate, which reads the
+                # server's permissions from Discord and then clears them (#1837). Tokens
                 # live in the memory-only tab store; suppress in case the task is
                 # cancelled before connected() (the tab access would otherwise raise
                 # and mask the original exception).
-                with contextlib.suppress(Exception):
-                    _clear_tokens(app.storage.tab, ("discord_token",))
+                if not exported:
+                    with contextlib.suppress(Exception):
+                        _clear_tokens(app.storage.tab, ("discord_token",))
 
     if _should_auto_export(cached):
         background_tasks.create(_run_export(str(app.storage.tab.get("discord_token", ""))))
@@ -1813,13 +1841,46 @@ def validate_page() -> None:
             else:
                 ack = None
 
+            # Shown by Start Migration when the engine would stop without a token (#1837).
+            needs_token = _needs_discord_token(storage, exports)
+            with ui.column().classes("w-full gap-1 mt-4") as token_request:
+                ui.label("Ferry needs your Discord token").classes("font-bold text-red-600")
+                ui.label(
+                    "Ferry will not start yet, because this export does not say who can see "
+                    "each channel or thread. Paste your Discord token so Ferry can read that "
+                    "from Discord, then press Start Migration again."
+                ).classes("text-sm")
+                token_input = ui.input(
+                    "Discord token", password=True, password_toggle_button=True
+                ).classes("w-full")
+                ui.label(
+                    "Using a user token may violate Discord's ToS. Ferry keeps it in memory "
+                    "and clears it when the migration ends. To see how to find it, press Back "
+                    "and choose 1-Click Migration."
+                ).classes("text-xs text-gray-600")
+            token_request.set_visibility(False)
+
+            def _start() -> None:
+                # Tab access is safe here: the client is connected during a click.
+                tab = app.storage.tab
+                entered = str(token_input.value or "").strip()
+                if entered:
+                    register_secret("discord", entered)
+                    tab["discord_token"] = entered
+                    storage["discord_server_id"] = exports[0].guild.id
+                    token_input.set_value("")
+                elif needs_token and not tab.get("discord_token"):
+                    token_request.set_visibility(True)
+                    return
+                ui.navigate.to("/migrate")
+
             # Navigation buttons
             with ui.row().classes("w-full justify-between mt-6"):
                 ui.button("Back", on_click=lambda: ui.navigate.to("/")).classes(
                     "bg-gray-200 text-gray-800"
                 )
                 start_btn = (
-                    ui.button("Start Migration", on_click=lambda: ui.navigate.to("/migrate"))
+                    ui.button("Start Migration", on_click=_start)
                     .props("color=amber-7 text-color=white unelevated")
                     .classes("font-semibold")
                 )
@@ -2483,6 +2544,7 @@ async def migrate_page() -> None:
                     "[ERROR] Resume and incremental cannot both be set. Uncheck one and re-run."
                 )
                 ui.notify("Resume and incremental cannot both be set.", type="negative")
+                _clear_tokens(app.storage.tab, _SESSION_TOKEN_KEYS)
                 return
 
             try:

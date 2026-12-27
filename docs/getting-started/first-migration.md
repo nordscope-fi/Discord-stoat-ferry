@@ -86,6 +86,8 @@ Before you start, confirm you have these ready:
     2. **Export folder**, browse to your DCE export folder.
     3. **Stoat API URL** and **Stoat user token**, same as above.
 
+    Ferry may ask for your Discord token on the Validate screen, to read who can see each channel.
+
     <!-- screenshot: ferry-setup-filled -->
 
     !!! tip "Advanced Options"
@@ -223,7 +225,8 @@ Before creating anything on Stoat, Ferry shows a review summary.
 
 !!! info "Permission migration"
     In 1-Click mode, Ferry captures source permission evidence from Discord. Offline mode needs
-    complete matching cached evidence. Missing evidence or access that cannot be preserved stops
+    complete matching cached evidence. Without it, the desktop app asks for your Discord token on
+    the Validate screen; on the command line, run `ferry refresh-permissions` first. Missing evidence or access that cannot be preserved stops
     the operation instead of creating channels without proved access. See
     [permission recovery](../guides/earlier-migrations.md#recover-channel-access-before-continuing).
     Flattened announcement and public threads also need a verified active, unlocked parent with

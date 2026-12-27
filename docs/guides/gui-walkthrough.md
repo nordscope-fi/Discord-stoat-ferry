@@ -42,6 +42,11 @@ Toggle **"I already have exports"** to switch to offline mode. The Discord token
 !!! warning "Media folder required"
     If you exported without the `--media` flag, attachments will not migrate. Re-export with `--media` before continuing.
 
+An export folder does not say who can see each channel. If Ferry has no saved permission
+details for the server, or the export has threads, **Start Migration** on the Validate screen
+asks for your Discord token before anything is created on Stoat. Ferry keeps the token in
+memory and clears it when the migration ends.
+
 ### Advanced Options
 
 Click **Advanced Options** to expand the following settings. Defaults are safe for most migrations.

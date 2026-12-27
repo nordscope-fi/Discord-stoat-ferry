@@ -95,7 +95,9 @@ def build_review_summary(
     # Build warnings
     warnings: list[str] = []
     if not has_permissions:
-        warnings.append("No Discord token — permissions will not be migrated")
+        warnings.append(
+            "No permission details from Discord, so Ferry will stop before creating anything"
+        )
     if len(channel_ids) > 200:
         warnings.append(f"Channel count ({len(channel_ids)}) exceeds Stoat limit of 200")
     if len(emoji_ids) > 100:
