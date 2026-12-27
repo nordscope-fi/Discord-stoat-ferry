@@ -1067,7 +1067,7 @@ async def run_migration(
                         "message": _safe(
                             config,
                             f"Could not fetch Discord metadata: {exc}. "
-                            "Permissions will not be migrated.",
+                            "A real migration stops unless permission details were saved earlier.",
                         ),
                     }
                 )
@@ -1076,7 +1076,9 @@ async def run_migration(
                         phase="export",
                         status="warning",
                         message=_safe(
-                            config, f"Discord metadata fetch failed: {exc}. Permissions skipped."
+                            config,
+                            f"Discord metadata fetch failed: {exc}. A real migration stops "
+                            "unless permission details were saved earlier.",
                         ),
                     )
                 )
@@ -1087,8 +1089,9 @@ async def run_migration(
                     phase="export",
                     status="warning",
                     message=(
-                        "No Discord token — permission overrides will not be migrated. "
-                        "Private channels may become publicly visible on Stoat."
+                        "No Discord token. Ferry uses the permission details saved for this "
+                        "server. If there are none, a real migration stops before it creates "
+                        "anything on Stoat."
                     ),
                 )
             )
@@ -1967,7 +1970,12 @@ async def _prepare_permission_operation(
         _permission_preflight_unverified("Select an existing permission operation")
     meta = load_bound_discord_metadata(config, exports)
     if meta is None or meta.permission_source is None:
-        _permission_preflight_unverified("Refresh complete bound source permission evidence")
+        _permission_preflight_unverified(
+            "Ferry has no permission details from Discord for this server, so it cannot tell "
+            "which channels are private. In the app, go back to setup, open your export again "
+            "and enter your Discord token when Ferry asks for it. On the command line, run "
+            "'ferry refresh-permissions' with your output and export folders, then try again."
+        )
     selected = [
         export
         for export in exports

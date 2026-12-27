@@ -27,6 +27,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from discord_ferry.errors import MigrationError
+
 if TYPE_CHECKING:
     from nicegui.testing import User
 
@@ -298,19 +300,13 @@ async def test_non_orchestrated_mode_redirects(
     await user.should_not_see("Exporting from Discord")
 
 
-async def test_use_cached_clears_only_discord_token(
+async def test_use_cached_keeps_both_tokens_for_the_migration(
     user: User,
     tmp_path: Path,
     user_store: dict[str, object],
     tab_store: dict[str, object],
 ) -> None:
-    """SC-1.1: 'Use Cached' clears discord_token only; Stoat token survives.
-
-    Guards the _use_cached handler at gui.py:884-886. The real _clear_tokens
-    semantics are already unit-tested at test_gui.py:325; this test covers the
-    handler wiring, which the old source-string assertion at test_gui.py:409
-    was a stand-in for.
-    """
+    """'Use Cached' keeps both tokens: the migration reads permissions from Discord (#1837)."""
     export_dir = tmp_path / "dce_cache"
     export_dir.mkdir()
     (export_dir / "channel.json").write_text("{}", encoding="utf-8")
@@ -324,21 +320,22 @@ async def test_use_cached_clears_only_discord_token(
     user.find("Use Cached").click()
     await user.should_see("Export")
 
-    assert "discord_token" not in tab_store
-    assert tab_store["token"] == STOAT_TOKEN
+    assert tab_store == {"discord_token": DISCORD_TOKEN, "token": STOAT_TOKEN}
 
 
-async def test_export_finally_clears_discord_token(
+@pytest.mark.parametrize(
+    "failure", [MigrationError("Synthetic refusal"), asyncio.CancelledError("Cancelled")]
+)
+async def test_unfinished_export_clears_only_the_discord_token(
     user: User,
     tmp_path: Path,
     user_store: dict[str, object],
     tab_store: dict[str, object],
+    failure: BaseException,
 ) -> None:
-    """SC-1.2: the export finally block clears discord_token after completion.
+    """A failed or cancelled export has no migration to follow, so its token goes.
 
-    Guards gui.py:1090-1091. The existing test_export_page_reaches_the_first_progress_event
-    proves the task starts; this one proves the finally clears the token when
-    the export runs to completion.
+    A finished export keeps it for the migration: see test_gui_permission_evidence.py.
     """
     export_dir = tmp_path / "dce_cache"
     export_dir.mkdir()
@@ -350,12 +347,10 @@ async def test_export_finally_clears_discord_token(
         patch("discord_ferry.exporter.validate_discord_token", new=AsyncMock()),
         patch("discord_ferry.exporter.get_dce_path", return_value=tmp_path / "dce"),
         patch("discord_ferry.exporter.detect_dotnet", return_value=True),
-        patch("discord_ferry.exporter.run_dce_export", new=AsyncMock()),
+        patch("discord_ferry.exporter.run_dce_export", new=AsyncMock(side_effect=failure)),
     ):
         await user.open("/export")
-        await user.should_see("Export complete!")
-        # The finally runs after asyncio.sleep(1) + navigate.to("/validate").
-        # Poll the tab_store until the finally clears discord_token.
+        await user.should_see("Export")
         for _ in range(50):
             if "discord_token" not in tab_store:
                 break
