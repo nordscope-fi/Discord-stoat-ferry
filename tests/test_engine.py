@@ -1482,10 +1482,24 @@ async def test_permission_preflight_accepts_missing_default_key_for_zero_source(
     assert runtime.plan.target_layout.planned_server_default == 0
 
 
+@pytest.mark.parametrize("version", ["0.16.3", "0.17.0"])
+async def test_permission_preflight_new_target_accepts_current_official_service(tmp_path, version):
+    config, exports, _ = _permission_preflight_case(tmp_path)
+    with aioresponses() as remote:
+        remote.get(f"{config.stoat_url}/", payload={"revolt": version}, repeat=True)
+        async with aiohttp.ClientSession() as session:
+            runtime = await _permission_preflight_operation()(
+                config, MigrationState(), exports, session, mode="migration"
+            )
+        assert remote.requests and all(method == "GET" for method, _ in remote.requests)
+    assert not runtime.stopped
+    assert runtime.plan.target_layout.planned_channels
+
+
 async def test_permission_preflight_new_target_refuses_unknown_creation_contract(tmp_path):
     from discord_ferry.errors import PermissionSafetyError
 
-    for root in ({}, {"revolt": "0.15.8"}, {"revolt": "0.15.7-custom"}):
+    for root in ({}, {"revolt": "0.15.8"}, {"revolt": "0.16.6"}, {"revolt": "0.15.7-custom"}):
         config, exports, _ = _permission_preflight_case(tmp_path)
         with aioresponses() as remote:
             remote.get(f"{config.stoat_url}/", payload=root, repeat=True)
@@ -11292,6 +11306,8 @@ async def test_repair_convergence_put_failure_nonfatal(
         ("0.15.7", 0, 77014766592, 0),
         ("0.16.2", 0, 2276038022144, 0),
         ("0.16.2", 0, 77014766592, None),
+        ("0.17.0", 0, 2276038022144, 0),
+        ("0.17.0", 0, 77014766592, None),
         ("0.15.7", 0, FERRY_MIN_PERMISSIONS, 0),
         ("0.15.7", 0, 0, None),
         ("0.15.7", 0, 77014766592 | (1 << 34), None),

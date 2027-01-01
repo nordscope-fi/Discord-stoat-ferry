@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [3.11.1] - 2027-01-01
+
+### Fixed
+
+- Migrations to the official Stoat service no longer stop with "Read the supported pinned backend creation contract". Ferry accepted only Stoat 0.15.7 and 0.16.2, and the service now runs 0.17.0. Ferry now also accepts 0.16.3 and 0.17.0, whose source uses the same default permissions and the same order of channel permissions as 0.16.2. Self-hosted servers on 0.16.4, 0.16.5 or 0.16.6 still stop before anything is created, because those releases apply channel permissions in a different order; upgrade them to 0.17.0 first (#1837).
+
 ## [3.11.0] - 2026-12-27
 
 ### Added
