@@ -267,7 +267,7 @@ async function main([fixture, directory, variant]) {
           && chunk.includes('Single-chunk Full work receives final Full reviews')
           && ship.includes('A single-chunk Full plan has no multipart marker'),
         provider_policy_preserved: [chunk, ship].every(text =>
-          ['gpt-5.6-sol', 'qwen4-max', '--host codex', 'require_escalated', 'Provider availability does not block',
+          ['gpt-6.2-sol', 'qwen4-max', '--host codex', 'require_escalated', 'Provider availability does not block',
             'all four', 'previously confirmed findings', 'fix diff'].every(term => text.includes(term))),
         adr_indexed: adr.includes('ADR-013') && index.includes('(040-review-chunk-snapshots-before-task-commits.md)'),
       });
@@ -934,7 +934,7 @@ async function main([fixture, directory, variant]) {
           mode: 'scoped-fix-review',
           snapshot_digest: chain.chunk1.record.digest_sha256,
           slots: scopedSlots ?? [
-            { slot: 'codex', model: 'gpt-5.6-sol', status: 'failed' },
+            { slot: 'codex', model: 'gpt-6.2-sol', status: 'failed' },
             { slot: 'qwen', model: 'qwen4-max', status: 'interrupted' },
           ],
         }));

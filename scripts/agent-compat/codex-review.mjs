@@ -35,7 +35,7 @@ import {
 import { runClaudeChild } from './claude-review.mjs';
 import { resolveExecutable } from './resolve-executable.mjs';
 
-export const CODEX_MODEL = 'gpt-5.6-sol';
+export const CODEX_MODEL = 'gpt-6.2-sol';
 export const CODEX_EFFORT = 'high';
 export const CODEX_TIMEOUT_MS = 600000;
 const DEFAULT_MODEL = CODEX_MODEL;

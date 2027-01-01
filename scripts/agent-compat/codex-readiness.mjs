@@ -84,7 +84,7 @@ async function defaultProviderProbe({ root, command }) {
     'End with one line: FERRY_CODEX_RUNTIME_OK.',
   ].join('\n');
   const result = command('codex', [
-    'exec', '--ephemeral', '--sandbox', 'read-only', '--model', 'gpt-5.6-sol', '--json', '-',
+    'exec', '--ephemeral', '--sandbox', 'read-only', '--model', 'gpt-6.2-sol', '--json', '-',
   ], { cwd: root, input: prompt, timeoutMs: 180_000 });
   if (result.status !== 0) throw new Error('provider smoke failed');
   return parseProviderEvents(result.stdout);
@@ -107,7 +107,7 @@ export function parseProviderEvents(stdout) {
   }
   return {
     marker: 'FERRY_CODEX_RUNTIME_OK',
-    model: 'gpt-5.6-sol',
+    model: 'gpt-6.2-sol',
     qmd: 'ok',
     serena: 'ok',
     context7: 'ok',
@@ -278,7 +278,7 @@ function runRoleGroup(root, command, codexStateRoot, roles, sandbox) {
   ].join('\n');
   const before = new Set(sessionFiles(codexStateRoot));
   const result = command('codex', [
-    'exec', '--sandbox', sandbox, '--model', 'gpt-5.6-sol',
+    'exec', '--sandbox', sandbox, '--model', 'gpt-6.2-sol',
     '-c', 'model_reasoning_effort="low"', '--json', '-',
   ], { cwd: root, input: prompt, timeoutMs: 240_000 });
   if (result.status !== 0) throw new Error('role probe failed');
@@ -325,7 +325,7 @@ function sessionEvidence(path, command) {
     'Make no writes. End with exactly FERRY_WORKTREE_SESSION_OK.',
   ].join('\n');
   const result = command('codex', [
-    'exec', '--ephemeral', '--sandbox', 'read-only', '--model', 'gpt-5.6-sol', '--json', '-',
+    'exec', '--ephemeral', '--sandbox', 'read-only', '--model', 'gpt-6.2-sol', '--json', '-',
   ], { cwd: path, input: prompt, timeoutMs: 180_000 });
   if (result.status !== 0) throw new Error('Codex session failed');
   const events = result.stdout.split(/\r?\n/u).flatMap((line) => {
@@ -563,7 +563,7 @@ export async function runStaticReadiness({
   }, () => {
     const source = requireText(files, join(projectRoot, '.codex', 'config.toml'), 'project config');
     const required = [
-      'model = "gpt-5.6-sol"',
+      'model = "gpt-6.2-sol"',
       'model_reasoning_effort = "high"',
       'approval_policy = "on-request"',
       'sandbox_mode = "workspace-write"',
@@ -822,7 +822,7 @@ export async function runLiveReadiness({
     now,
   }, async () => {
     const details = await providerProbe({ root: projectRoot, command });
-    if (details?.marker !== 'FERRY_CODEX_RUNTIME_OK' || details?.model !== 'gpt-5.6-sol' ||
+    if (details?.marker !== 'FERRY_CODEX_RUNTIME_OK' || details?.model !== 'gpt-6.2-sol' ||
         details?.qmd !== 'ok' || details?.serena !== 'ok' || details?.context7 !== 'ok') {
       throw new Error('provider evidence incomplete');
     }
@@ -889,7 +889,7 @@ export async function runReviewerReadiness({
       id: 'codex-reviewer',
       adapter: adapters.codex,
       slot: 'codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.2-sol',
       prompt: cleanPrompt,
       requiresFinding: false,
       remediation: 'Repair the Codex reviewer route or sign in to Codex.',
@@ -1057,9 +1057,9 @@ export async function runWorktreeReadiness({
   }
 
   const expectedRoles = {
-    coordinator: { model: 'gpt-5.6-sol', sandbox: 'workspace-write' },
-    reviewer: { model: 'gpt-5.6-terra', sandbox: 'read-only' },
-    explorer: { model: 'gpt-5.6-terra', sandbox: 'read-only' },
+    coordinator: { model: 'gpt-6.2-sol', sandbox: 'workspace-write' },
+    reviewer: { model: 'gpt-6.1-terra', sandbox: 'read-only' },
+    explorer: { model: 'gpt-6.1-terra', sandbox: 'read-only' },
     locator: { model: 'gpt-5.6-luna', sandbox: 'read-only' },
   };
   for (const [role, expected] of Object.entries(expectedRoles)) {

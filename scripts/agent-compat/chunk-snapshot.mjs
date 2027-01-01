@@ -1549,7 +1549,7 @@ function resolutionIsValid({
     ))
   ) throw new SnapshotError('fresh checks artifact is not a passing snapshot-bound result');
   const firstSlotModels = new Map([
-    ['codex', 'gpt-5.6-sol'],
+    ['codex', 'gpt-6.2-sol'],
     ['claude', 'claude-sonnet-5'],
   ]);
   const expectedProviders = new Map([
