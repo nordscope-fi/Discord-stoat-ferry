@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - The maintainer setup for the external reviewers works again. It looked for its keys in the `Personal` vault, but they live in `PortalPilot`. Each Mac now also gets its own read-only access to the reviewer keys and to the Context7 key. Before, every Mac shared one identity, so setup on one Mac could cut off another. Setup replaces a Mac's old shared record and leaves the shared identity in Proton Pass alone. The Ferry app itself is unchanged.
 - The Qwen reviewer works again. It now calls QwenCloud's Frankfurt service, where the project's subscription moved. The Singapore service refused the new key. The settings template for the Qwen Code assistant uses the same address.
+- The maintainer installer for the coding assistants accepts plain-English 2.0.1, the version now in use. It still asked for 1.7.0 and stopped before it could refresh their settings. It now refuses 1.7.0.
 
 ## [3.11.3] - 2027-01-01
 

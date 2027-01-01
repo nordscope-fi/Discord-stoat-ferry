@@ -5,8 +5,8 @@ import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const EXPECTED_PLAIN_ENGLISH_VERSION = '1.7.0';
-export const PLAIN_ENGLISH_RECOVERY = 'npm install -g plain-english@1.7.0';
+export const EXPECTED_PLAIN_ENGLISH_VERSION = '2.0.1';
+export const PLAIN_ENGLISH_RECOVERY = `npm install -g plain-english@${EXPECTED_PLAIN_ENGLISH_VERSION}`;
 export const UPSTREAM_CODEX_CHAT_COMMAND =
   'node "$(git rev-parse --show-toplevel)/.codex/hooks/plain-english.mjs" ' +
   'hook chat --agent codex';
