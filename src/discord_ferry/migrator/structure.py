@@ -22,6 +22,7 @@ from discord_ferry.core.atomicio import (
 from discord_ferry.core.events import MigrationEvent
 from discord_ferry.core.http import proxy_hint, read_bounded, tls_hint
 from discord_ferry.core.permissions import (
+    PermissionCell,
     PermissionOutcome,
     PermissionRuntime,
     require_permission_runtime,
@@ -84,7 +85,11 @@ from discord_ferry.uploader.autumn import TAG_SIZE_LIMITS, upload_to_autumn, upl
 if TYPE_CHECKING:
     from discord_ferry.config import FerryConfig
     from discord_ferry.core.events import EventCallback
-    from discord_ferry.core.permissions import PermissionStage
+    from discord_ferry.core.permissions import (
+        ChannelPermissionPlan,
+        PermissionStage,
+        TargetChannel,
+    )
     from discord_ferry.parser.models import DCEChannel, DCEExport
     from discord_ferry.state import JoinNoticeCode, MigrationState
 
@@ -1469,6 +1474,31 @@ async def run_categories(
     )
 
 
+def _ordered_permission_writes(
+    current: TargetChannel, proposal: ChannelPermissionPlan
+) -> list[tuple[str | None, PermissionCell]]:
+    """Order one channel's writes so no moment is more open than before or after.
+
+    The first pass keeps only what the old and new cells both allow and adds every
+    new deny. The second pass writes the final cells, which can then only open
+    access. Writing one final cell at a time could show a private channel that
+    already holds messages, for example when a deny moves from the default to a role.
+    """
+    assert current.default is not None and proposal.default is not None
+    before: dict[str | None, PermissionCell] = {None: current.default, **dict(current.roles or ())}
+    after: list[tuple[str | None, PermissionCell]] = [(None, proposal.default), *proposal.roles]
+    tighten: list[tuple[str | None, PermissionCell]] = []
+    widen: list[tuple[str | None, PermissionCell]] = []
+    for role_id, new in after:
+        old = before.get(role_id, PermissionCell(0, 0))
+        narrow = PermissionCell(old.allow & new.allow, old.deny | new.deny)
+        if narrow != old:
+            tighten.append((role_id, narrow))
+        if new != narrow:
+            widen.append((role_id, new))
+    return tighten + widen
+
+
 async def apply_channel_permissions(
     session: aiohttp.ClientSession,
     config: FerryConfig,
@@ -1478,6 +1508,7 @@ async def apply_channel_permissions(
     label: str,
     *,
     phase: str,
+    new_channel: bool = False,
 ) -> None:
     """Apply the bound calculated plan, then establish authority from fresh readback.
 
@@ -1486,6 +1517,10 @@ async def apply_channel_permissions(
     consumes validated raw source facts, where administrator overwrite bits grant
     nothing. Calculated target cells and preserved native grants are not source
     overwrites and must never pass through inflated-source cleanup.
+
+    Only a caller that created the channel just now may pass ``new_channel``. An
+    empty channel has nothing to expose, so it takes one write per cell. Any other
+    channel may hold messages and takes the ordered writes, up to two per cell.
     """
     if config.dry_run:
         return
@@ -1500,7 +1535,12 @@ async def apply_channel_permissions(
             runtime.verify(stoat_channel_id, observed, stage="application")
             return
         assert proposal.default is not None
-        cells = ((None, proposal.default), *proposal.roles)
+        cells: list[tuple[str | None, PermissionCell]]
+        if new_channel:
+            cells = [(None, proposal.default), *proposal.roles]
+        else:
+            current = next(c for c in observed.layout.channels if c.id == stoat_channel_id)
+            cells = _ordered_permission_writes(current, proposal)
         if any(mask >= 1 << 64 for _, cell in cells for mask in (cell.allow, cell.deny)):
             raise runtime.stop("unsupported", stage="application")
         # PUT uses Override's u64 fields; GET uses OverrideField's signed i64 cells.
@@ -2062,6 +2102,7 @@ async def run_channels(
                     ch_meta,
                     unique_name,
                     phase="channels",
+                    new_channel=True,
                 )
 
                 # Slowmode still requires an edit; the Voice cap was sent at creation.
@@ -2208,7 +2249,14 @@ async def run_channels(
                     runtime.bind_channel(index_key, index_channel_id)
                     await asyncio.sleep(config.upload_delay)
                     await apply_channel_permissions(
-                        session, config, state, index_channel_id, None, index_name, phase="channels"
+                        session,
+                        config,
+                        state,
+                        index_channel_id,
+                        None,
+                        index_name,
+                        phase="channels",
+                        new_channel=True,
                     )
                     await verify_permission_channel(session, config, state, index_channel_id)
                 runtime.require(index_channel_id)

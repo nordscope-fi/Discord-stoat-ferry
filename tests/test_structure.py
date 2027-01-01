@@ -689,7 +689,14 @@ async def _exercise_calculated_writer(
         async with aiohttp.ClientSession() as session:
             if mode == "apply":
                 await structure_module.apply_channel_permissions(
-                    session, config, state, target, metadata, "selected", phase="channels"
+                    session,
+                    config,
+                    state,
+                    target,
+                    metadata,
+                    "selected",
+                    phase="channels",
+                    new_channel=True,
                 )
                 proof = runtime.require(target)
                 assert proof.layout.channels[0].id == target
@@ -697,7 +704,14 @@ async def _exercise_calculated_writer(
                     remote["role_permissions"][role_id]["a"] &= ~(1 << 20)
                 applied_count = len(bodies)
                 await structure_module.apply_channel_permissions(
-                    session, config, state, target, metadata, "selected", phase="channels"
+                    session,
+                    config,
+                    state,
+                    target,
+                    metadata,
+                    "selected",
+                    phase="channels",
+                    new_channel=True,
                 )
                 assert len(bodies) == applied_count, "Matching access needs no corrective PUT"
                 assert runtime.require(target) is not proof, "Readback must still be fresh"
@@ -709,7 +723,14 @@ async def _exercise_calculated_writer(
                 )
                 with pytest.raises(expected):
                     await structure_module.apply_channel_permissions(
-                        session, config, state, target, metadata, "selected", phase="channels"
+                        session,
+                        config,
+                        state,
+                        target,
+                        metadata,
+                        "selected",
+                        phase="channels",
+                        new_channel=True,
                     )
                 assert runtime.stopped and not runtime.ready
     assert bodies
@@ -9949,3 +9970,192 @@ async def test_a_failed_join_notice_warns_once_and_the_phase_completes(
         }
     ]
     assert "MissingPermission" not in json.dumps(state.warnings)
+
+
+_VIEW = 1 << 10  # Discord's View Channel bit
+
+
+def _can_view(server, channel, held):
+    """Apply Stoat's order independently: defaults, then role grants, then role overrides."""
+    view = 1 << 20
+    value = server["default_permissions"] | channel["default_permissions"]["a"]
+    value &= ~channel["default_permissions"]["d"]
+    for role_id in held:
+        value |= server["roles"][role_id]["permissions"]["a"]
+    for role_id in held:
+        cell = channel["role_permissions"].get(role_id, {"a": 0, "d": 0})
+        value = (value | cell["a"]) & ~cell["d"]
+    return bool(value & view)
+
+
+def _can_view_cells(server, final, held):
+    cells = {rid: {"a": cell.allow, "d": cell.deny} for rid, cell in final.roles}
+    default = {"a": final.default.allow, "d": final.default.deny}
+    return _can_view(server, {"default_permissions": default, "role_permissions": cells}, held)
+
+
+@pytest.mark.parametrize(
+    ("source_default", "source_role", "old_default", "old_role", "server_view"),
+    [
+        # A hand-locked channel whose source hides it from one role only.
+        pytest.param((0, 0), (0, _VIEW), (0, 1 << 20), None, True, id="deny-moves-to-role"),
+        # No cells at all before: the access still changes, so order still matters.
+        pytest.param((_VIEW, 0), (0, _VIEW), (0, 0), None, False, id="no-old-cells"),
+        # The opposite move, which writing the role first would expose.
+        pytest.param(
+            (0, _VIEW), (_VIEW, 0), (0, 0), (0, 1 << 20), True, id="deny-moves-to-default"
+        ),
+    ],
+)
+@pytest.mark.parametrize("refused", [False, True])
+async def test_channel_writer_never_opens_a_channel_between_writes(
+    tmp_path, source_default, source_role, old_default, old_role, server_view, refused
+):
+    from copy import deepcopy
+
+    from discord_ferry.core import permissions as p
+    from discord_ferry.discord.permissions import translate_permissions
+    from discord_ferry.errors import PermissionSafetyError
+    from tests.test_core_permissions import source_evidence
+
+    server_id, channel_id, role_id = (f"01J5T{value:021d}" for value in (10001, 10002, 10003))
+    everyone = (_VIEW if server_view else 0) | (1 << 11)
+    source = source_evidence((everyone, 0), (source_default, source_role))
+    server = {
+        "_id": server_id,
+        "channels": [channel_id],
+        "default_permissions": translate_permissions(everyone),
+        "roles": {role_id: {"_id": role_id, "permissions": {"a": 0, "d": 0}, "rank": 0}},
+    }
+    old_roles = ((role_id, p.PermissionCell(*old_role)),) if old_role else ()
+    remote = {
+        "_id": channel_id,
+        "server": server_id,
+        "channel_type": "TextChannel",
+        "default_permissions": {"a": old_default[0], "d": old_default[1]},
+        "role_permissions": {rid: {"a": c.allow, "d": c.deny} for rid, c in old_roles},
+    }
+    plan = p.compile_permission_plan(
+        source,
+        p.TargetLayout(
+            service=STOAT_URL,
+            server_id=server_id,
+            server_default=server["default_permissions"],
+            roles=(p.TargetRole(role_id, p.PermissionCell(0, 0), 0),),
+            channels=(p.TargetChannel(channel_id, p.PermissionCell(*old_default), old_roles),),
+            planned_roles=(("112", role_id),),
+            planned_channels=(("222", channel_id),),
+            fingerprint="captured-before-application",
+        ),
+    )
+    assert not plan.problems
+    state = MigrationState(
+        stoat_server_id=server_id,
+        role_map={"112": role_id},
+        channel_map={"222": channel_id},
+        permission_runtime=p.PermissionRuntime(plan),
+    )
+    members = ((), (role_id,))
+    final = state.permission_runtime.channel_plan(channel_id)
+    attempts = []
+    moments = [tuple(_can_view(server, remote, held) for held in members)]
+
+    def write_cell(url, **kwargs):
+        attempts.append(str(url))
+        if refused and len(attempts) == 2:
+            return CallbackResult(status=403, payload={"type": "Forbidden"})
+        pair = kwargs["json"]["permissions"]
+        cell = {"a": pair["allow"], "d": pair["deny"]}
+        target = str(url).rsplit("/", 1)[1]
+        if target == "default":
+            remote["default_permissions"] = cell
+        else:
+            remote["role_permissions"][target] = cell
+        moments.append(tuple(_can_view(server, remote, held) for held in members))
+        return CallbackResult(payload={})
+
+    with aioresponses() as mocked:
+        mocked.get(f"{STOAT_URL}/servers/{server_id}", payload=server, repeat=True)
+        mocked.get(
+            f"{STOAT_URL}/channels/{channel_id}",
+            callback=lambda _url, **_kwargs: CallbackResult(payload=deepcopy(remote)),
+            repeat=True,
+        )
+        for target in ("default", role_id):
+            mocked.put(
+                f"{STOAT_URL}/channels/{channel_id}/permissions/{target}",
+                callback=write_cell,
+                repeat=True,
+            )
+        async with aiohttp.ClientSession() as session:
+            write = structure_module.apply_channel_permissions(
+                session,
+                _make_config(tmp_path, upload_delay=0),
+                state,
+                channel_id,
+                None,
+                "selected",
+                phase="repair",
+            )
+            if refused:
+                with pytest.raises(PermissionSafetyError):
+                    await write
+            else:
+                await write
+    opened = [_can_view_cells(server, final, held) for held in members]
+    if refused:
+        assert len(attempts) == 2, "A refused write must stop the rest"
+        assert state.permission_runtime.stopped and not state.permission_runtime.ready
+    else:
+        assert len(moments) >= 3, "The case must need several writes, or it proves nothing"
+        assert list(moments[-1]) == opened
+        assert moments[0] != moments[-1]
+    for index in range(len(members)):
+        allowed = moments[0][index] or opened[index]
+        assert allowed or not any(moment[index] for moment in moments)
+
+
+def test_permission_write_order_stays_within_old_and_new_access():
+    """Replay random rewrites for holders of up to two roles against the pinned target order."""
+    import random
+
+    from discord_ferry.core import permissions as p
+
+    rng = random.Random(1837)
+    roles = ("first", "second")
+
+    def cell():
+        allow, deny = rng.randrange(8), rng.randrange(8)
+        return p.PermissionCell(allow & ~deny, deny)
+
+    def access(base, grants, cells, held):
+        value = (base | cells[None].allow) & ~cells[None].deny
+        for role in held:
+            value |= grants[role]
+        for role in held:
+            value = (value | cells[role].allow) & ~cells[role].deny
+        return value
+
+    opened_by_old_order = 0
+    for _ in range(3000):
+        old, new = ({key: cell() for key in (None, *roles)} for _ in range(2))
+        base, grants = rng.randrange(8), {role: rng.randrange(8) for role in roles}
+        writes = structure_module._ordered_permission_writes(
+            p.TargetChannel("c", old[None], tuple((r, old[r]) for r in roles)),
+            p.ChannelPermissionPlan(
+                "222", default=new[None], roles=tuple((r, new[r]) for r in roles)
+            ),
+        )
+        assert len(writes) <= 2 * len(new)
+        for order, strict in ((writes, True), (list(new.items()), False)):
+            current = dict(old)
+            for key, value in order:
+                assert not strict or current[key] != value, "No write may repeat the current cell"
+                current[key] = value
+                for held in ((), ("first",), ("second",), roles):
+                    limit = access(base, grants, old, held) | access(base, grants, new, held)
+                    wider = access(base, grants, current, held) & ~limit
+                    assert not (strict and wider)
+                    opened_by_old_order += bool(wider)
+            assert current == new
+    assert opened_by_old_order, "The replay must be able to catch an unsafe order"

@@ -1246,6 +1246,18 @@ async def test_explicit_channel_repair_healthy_access_needs_no_target_writes(tmp
     assert any(event.status == "completed" for event in events)
 
 
+def _record_permission_writer_scope(monkeypatch):
+    """Record whether each real permission write treats its channel as new and empty."""
+    real, scopes = engine_module.apply_channel_permissions, []
+
+    async def writer(*args, new_channel=False, **kwargs):
+        scopes.append(new_channel)
+        await real(*args, new_channel=new_channel, **kwargs)
+
+    monkeypatch.setattr(engine_module, "apply_channel_permissions", writer)
+    return scopes
+
+
 @pytest.mark.parametrize("missing", [False, True])
 @pytest.mark.parametrize("reject_permissions", [None, "reject", "readback"])
 @pytest.mark.parametrize("converge_default", [False, True])
@@ -1284,6 +1296,7 @@ async def test_explicit_channel_repair_binds_and_proves_before_resend(
     monkeypatch.setattr("discord_ferry.migrator.verify.run_check", AsyncMock(return_value=report))
     monkeypatch.setattr(engine_module, "_initialize_upload_limits", AsyncMock())
     monkeypatch.setattr(engine_module, "_repair_duplicate_forum_indexes", AsyncMock())
+    scopes = _record_permission_writer_scope(monkeypatch)
     actions = []
     if with_emoji:
         old_emoji, new_emoji = valid_stoat_id(29111), valid_stoat_id(29112)
@@ -1418,6 +1431,9 @@ async def test_explicit_channel_repair_binds_and_proves_before_resend(
         assert not any(event.status == "completed" for event in events)
     else:
         assert any(event.status == "completed" for event in events)
+    assert scopes, "Repair must reach the real permission writer"
+    # A kept channel may hold messages, so only a recreated one may skip the safe order.
+    assert set(scopes) == {missing}
 
 
 async def test_permission_preflight_new_target_keeps_proposals_unready(tmp_path):
@@ -12864,6 +12880,7 @@ async def test_dependent_role_repair_rebinds_and_proves_before_content(
     monkeypatch.setattr("discord_ferry.migrator.verify.run_check", AsyncMock(return_value=report))
     monkeypatch.setattr(engine_module, "_initialize_upload_limits", AsyncMock())
     monkeypatch.setattr(engine_module, "_repair_duplicate_forum_indexes", AsyncMock())
+    scopes = _record_permission_writer_scope(monkeypatch)
     order = []
     if with_emoji:
         old_emoji, new_emoji = valid_stoat_id(29206), valid_stoat_id(29207)
@@ -13018,6 +13035,9 @@ async def test_dependent_role_repair_rebinds_and_proves_before_content(
         assert outcome.permissions.reason == (
             "write_uncertain" if failure == "role_rejected" else "readback_mismatch"
         )
+    # These channels already exist and may hold messages.
+    assert not any(scopes)
+    assert scopes or failure in {"role_rejected", "role_readback"}
 
 
 @pytest.mark.parametrize("entity", ["role", "channel"])
