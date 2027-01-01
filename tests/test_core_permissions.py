@@ -916,13 +916,20 @@ def test_creation_default_0162_is_finite_and_source_pinned() -> None:
         assert p.backend_creation_default(version) is None
 
 
-@pytest.mark.parametrize("version", ["0.16.3", "0.16.4", "0.16.5", "0.16.6", "0.17.0"])
-def test_creation_default_through_0170_is_source_pinned(version: str) -> None:
+@pytest.mark.parametrize("version", ["0.16.3", "0.17.0"])
+def test_creation_default_0163_and_0170_are_source_pinned(version: str) -> None:
     p = compiler_functions()
     # stoatchat/stoatchat a32102e4 (0.17.0), DEFAULT_PERMISSION_SERVER. The file that
-    # defines it is byte-identical at every release tag from 0.16.2 to 0.17.0 (#1837).
+    # defines it is byte-identical at 0.16.2, 0.16.3 and 0.17.0 (#1837).
     bits = (10, 12, 20, 21, 22, 25, 26, 27, 29, 30, 31, 32, 36, 41)
     assert p.backend_creation_default(version) == sum(1 << bit for bit in bits)
+
+
+@pytest.mark.parametrize("version", ["0.16.4", "0.16.5", "0.16.6"])
+def test_creation_default_refuses_releases_with_another_permission_order(version: str) -> None:
+    # Same stock default as 0.16.2, but crates/core/permissions/src/impl.rs applies server
+    # roles before the channel default in these three releases. The compiler does not.
+    assert compiler_functions().backend_creation_default(version) is None
 
 
 def test_creation_default_refuses_versions_after_0170() -> None:

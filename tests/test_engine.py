@@ -1482,7 +1482,7 @@ async def test_permission_preflight_accepts_missing_default_key_for_zero_source(
     assert runtime.plan.target_layout.planned_server_default == 0
 
 
-@pytest.mark.parametrize("version", ["0.16.6", "0.17.0"])
+@pytest.mark.parametrize("version", ["0.16.3", "0.17.0"])
 async def test_permission_preflight_new_target_accepts_current_official_service(tmp_path, version):
     config, exports, _ = _permission_preflight_case(tmp_path)
     with aioresponses() as remote:
@@ -1499,7 +1499,7 @@ async def test_permission_preflight_new_target_accepts_current_official_service(
 async def test_permission_preflight_new_target_refuses_unknown_creation_contract(tmp_path):
     from discord_ferry.errors import PermissionSafetyError
 
-    for root in ({}, {"revolt": "0.15.8"}, {"revolt": "0.15.7-custom"}):
+    for root in ({}, {"revolt": "0.15.8"}, {"revolt": "0.16.6"}, {"revolt": "0.15.7-custom"}):
         config, exports, _ = _permission_preflight_case(tmp_path)
         with aioresponses() as remote:
             remote.get(f"{config.stoat_url}/", payload=root, repeat=True)
