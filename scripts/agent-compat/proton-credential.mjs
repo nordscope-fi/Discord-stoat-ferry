@@ -22,12 +22,16 @@ import { resolveExecutable } from './resolve-executable.mjs';
 const MAX_STDOUT_BYTES = 2 * 1024 * 1024;
 const LOGIN_ATTEMPT_TIMEOUT_MS = 30000;
 export const REVIEWER_STATE_FILE = 'reviewer-agent.json';
-export const REVIEWER_STATE_VERSION = 1;
+export const REVIEWER_STATE_VERSION = 2;
 export const REVIEWER_PROVIDERS = Object.freeze(['vibe', 'qwen']);
-const REVIEWER_AGENT = 'discord-ferry-reviewers';
+// Every Mac owns an identity named with this prefix and its own machine name, so renewing or
+// replacing one Mac's access cannot break another's. The bare prefix is the retired shared identity.
+export const REVIEWER_AGENT_PREFIX = 'discord-ferry-reviewers';
+const REVIEWER_AGENT_PATTERN = new RegExp(`^${REVIEWER_AGENT_PREFIX}-[a-z0-9-]+$`, 'u');
+export const CREDENTIAL_VAULT = 'PortalPilot';
 const REVIEWER_GRANTS = Object.freeze({
-  vibe: Object.freeze({ vault: 'Personal', item: 'Mistral Vibe API Key', role: 'viewer' }),
-  qwen: Object.freeze({ vault: 'Personal', item: 'QwenCloud API Key', role: 'viewer' }),
+  vibe: Object.freeze({ vault: CREDENTIAL_VAULT, item: 'Mistral Vibe API Key', role: 'viewer' }),
+  qwen: Object.freeze({ vault: CREDENTIAL_VAULT, item: 'QwenCloud API Key', role: 'viewer' }),
 });
 
 export function reviewerGrantDigest() {
@@ -65,7 +69,7 @@ export function readReviewerOwnership(home) {
     throw new Error('Reviewer ownership record is invalid');
   }
   const expectedKeys = [
-    'agent_id', 'agent_name', 'grant_sha256', 'items', 'legacy_share_id', 'state', 'version',
+    'agent_id', 'agent_name', 'grant_sha256', 'items', 'state', 'version',
   ];
   const itemKeys = Object.keys(document?.items ?? {}).sort();
   const allLocatorsValid = REVIEWER_PROVIDERS.every(
@@ -74,21 +78,17 @@ export function readReviewerOwnership(home) {
   const allLocatorsComplete = REVIEWER_PROVIDERS.every(
     (provider) => typeof document?.items?.[provider]?.share_id === 'string',
   );
-  const legacyValid = document?.legacy_share_id === null
-    || (document?.state === 'provisioning'
-      && typeof document?.legacy_share_id === 'string'
-      && document.legacy_share_id.length > 0);
   if (JSON.stringify(Object.keys(document ?? {}).sort()) !== JSON.stringify(expectedKeys)
       || document.version !== REVIEWER_STATE_VERSION
       || typeof document.agent_id !== 'string'
       || document.agent_id.length === 0
-      || document.agent_name !== REVIEWER_AGENT
+      || typeof document.agent_name !== 'string'
+      || !REVIEWER_AGENT_PATTERN.test(document.agent_name)
       || !['provisioning', 'ready'].includes(document.state)
       || document.grant_sha256 !== reviewerGrantDigest()
       || JSON.stringify(itemKeys) !== JSON.stringify([...REVIEWER_PROVIDERS].sort())
       || !allLocatorsValid
-      || !legacyValid
-      || (document.state === 'ready' && (!allLocatorsComplete || document.legacy_share_id !== null))) {
+      || (document.state === 'ready' && !allLocatorsComplete)) {
     throw new Error('Reviewer ownership record is invalid');
   }
   return document;
@@ -307,10 +307,9 @@ async function selfTest(basePath) {
     writeFileSync(join(tokenDirectory, REVIEWER_STATE_FILE), `${JSON.stringify({
       version: REVIEWER_STATE_VERSION,
       agent_id: 'self-test-reviewer',
-      agent_name: REVIEWER_AGENT,
+      agent_name: `${REVIEWER_AGENT_PREFIX}-self-test`,
       state: 'ready',
       grant_sha256: reviewerGrantDigest(),
-      legacy_share_id: null,
       items: {
         vibe: { share_id: 'self-test-vibe-share', item_id: 'self-test-vibe-item' },
         qwen: { share_id: 'self-test-qwen-share', item_id: 'self-test-qwen-item' },

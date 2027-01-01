@@ -17,12 +17,15 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { hostname as osHostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installContext7Packages } from './context7-install.mjs';
+import { CONTEXT7_STATE_VERSION } from './context7-mcp.mjs';
 import {
+  CREDENTIAL_VAULT,
+  REVIEWER_AGENT_PREFIX,
   REVIEWER_PROVIDERS,
   REVIEWER_STATE_FILE,
   REVIEWER_STATE_VERSION,
@@ -56,9 +59,7 @@ sys.stdout.write(json.dumps({
 }))
 `;
 
-const REVIEWER_AGENT = 'discord-ferry-reviewers';
-const REVIEWER_VAULT = 'Personal';
-const REVIEWER_LEGACY_VAULT = 'PortalPilot';
+const MACHINE_NAME_FILE = 'machine-name';
 const REVIEWER_TOKEN_FILE = 'reviewer-agent.pat';
 const REVIEWER_STAGING_FILE = 'reviewer-agent.create.json';
 const REVIEWER_FIELD = 'API Key';
@@ -66,13 +67,11 @@ const REVIEWER_ITEMS = Object.freeze({
   vibe: 'Mistral Vibe API Key',
   qwen: 'QwenCloud API Key',
 });
-const CONTEXT7_AGENT = 'discord-ferry-context7';
-const CONTEXT7_VAULT = 'Personal';
+const CONTEXT7_AGENT_PREFIX = 'discord-ferry-context7';
 const CONTEXT7_ITEM = 'Context7 API Key';
 const CONTEXT7_FIELD = 'API Key';
 const CONTEXT7_TOKEN_FILE = 'context7-agent.pat';
 const CONTEXT7_STATE_FILE = 'context7-agent.json';
-const CONTEXT7_STATE_VERSION = 2;
 const CONTEXT7_PENDING_AGENT_ID = 'pending';
 export const REVIEWER_RUNTIME_FILES = [
   'review-contract.mjs',
@@ -478,26 +477,57 @@ function reviewerAgentId(agent) {
   return String(id);
 }
 
+// The name this Mac adds to its Proton identities. It is saved on first use, because a host name can
+// change, and carries a random part, because two Macs can have the same host name.
+function machineName(directory, hostname) {
+  const path = join(directory, MACHINE_NAME_FILE);
+  if (!secureRegularFile(path, MACHINE_NAME_FILE)) {
+    const host = hostname.split('.')[0].toLowerCase().replaceAll(/[^a-z0-9]+/gu, '-')
+      .slice(0, 24).replaceAll(/^-+|-+$/gu, '') || 'mac';
+    writeAtomic(path, `${host}-${randomBytes(3).toString('hex')}\n`, null, 0o600);
+  }
+  const name = readFileSync(path, 'utf8').trim();
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/u.test(name)) throw new Error(`${MACHINE_NAME_FILE} is invalid`);
+  return name;
+}
+
+// Earlier setups shared one identity between every Mac. Forget this Mac's copy of it so setup can
+// create an identity of its own. The shared one stays in Proton, since another Mac may still use it.
+// The token goes first: if this stops halfway, the record still says what to finish.
+function retireSharedCredential({ ownershipPath, ownershipFile, tokenPath, tokenFile, sharedName }) {
+  if (!secureRegularFile(ownershipPath, ownershipFile)) return false;
+  let document;
+  try {
+    document = JSON.parse(readFileSync(ownershipPath, 'utf8'));
+  } catch {
+    return false; // The strict reader reports a damaged record.
+  }
+  if (document?.agent_name !== sharedName) return false;
+  secureRegularFile(tokenPath, tokenFile);
+  rmSync(tokenPath, { force: true });
+  rmSync(ownershipPath);
+  return true;
+}
+
 function emptyReviewerItems() {
   return Object.fromEntries(REVIEWER_PROVIDERS.map((provider) => [
     provider, { share_id: null, item_id: null },
   ]));
 }
 
-function reviewerOwnership(agentId, state, items, legacyShareId = null) {
+function reviewerOwnership(agentName, agentId, state, items) {
   return {
     version: REVIEWER_STATE_VERSION,
     agent_id: agentId,
-    agent_name: REVIEWER_AGENT,
+    agent_name: agentName,
     state,
     grant_sha256: reviewerGrantDigest(),
-    legacy_share_id: legacyShareId,
     items,
   };
 }
 
-function writeReviewerOwnership(path, agentId, state, items, legacyShareId = null) {
-  const document = reviewerOwnership(agentId, state, items, legacyShareId);
+function writeReviewerOwnership(path, agentName, agentId, state, items) {
+  const document = reviewerOwnership(agentName, agentId, state, items);
   writeAtomic(path, `${JSON.stringify(document)}\n`, null, 0o600);
   return document;
 }
@@ -538,22 +568,16 @@ async function authenticateReviewerToken(passCli, token) {
   }
 }
 
-function listReviewerAccess(passCli, run) {
+function listReviewerAccess(passCli, run, agentName) {
   return parseValueFreeList(run(passCli, [
     'personal-access-token', 'access', 'list-access',
-    '--personal-access-token-name', REVIEWER_AGENT,
+    '--personal-access-token-name', agentName,
     '--output', 'json',
   ]), 'access list', 'accesses');
 }
 
-function inspectReviewerAccess(
-  grants,
-  expectedItemIds,
-  legacyShareId = null,
-  allowMissingLegacy = false,
-) {
+function inspectReviewerAccess(grants, expectedItemIds) {
   const items = emptyReviewerItems();
-  let legacySeen = false;
   for (const grant of grants) {
     const provider = REVIEWER_PROVIDERS.find(
       (candidate) => REVIEWER_ITEMS[candidate] === grant?.item_title,
@@ -568,36 +592,13 @@ function inspectReviewerAccess(
       items[provider] = { share_id: grant.share_id, item_id: grant.item_id };
       continue;
     }
-    if (legacyShareId !== null
-        && grant?.type === 'vault'
-        && grant?.role === 'Viewer'
-        && grant?.vault_name === REVIEWER_LEGACY_VAULT
-        && grant?.share_id === legacyShareId
-        && !legacySeen) {
-      legacySeen = true;
-      continue;
-    }
     throw new Error('Reviewer access grants are invalid');
-  }
-  if (legacyShareId !== null && !legacySeen && !allowMissingLegacy) {
-    throw new Error('Reviewer legacy access grant is missing');
   }
   return items;
 }
 
 function reviewerLocatorsComplete(items) {
   return REVIEWER_PROVIDERS.every((provider) => items[provider].share_id !== null);
-}
-
-function reviewerLegacyShare(grants) {
-  if (grants.length !== 1) return null;
-  const grant = grants[0];
-  if (grant?.type !== 'vault'
-      || grant?.role !== 'Viewer'
-      || grant?.vault_name !== REVIEWER_LEGACY_VAULT
-      || typeof grant?.share_id !== 'string'
-      || grant.share_id.length === 0) return null;
-  return grant.share_id;
 }
 
 function assertSavedReviewerLocators(ownership, items) {
@@ -634,55 +635,28 @@ async function reconcileReviewerGrants({
   ownership,
   expectedItemIds,
 }) {
-  let grants = listReviewerAccess(passCli, run);
-  const legacyMayAlreadyBeRevoked = ownership.legacy_share_id !== null
-    && reviewerLocatorsComplete(ownership.items);
-  let legacyPresent = ownership.legacy_share_id !== null
-    && grants.some((grant) => grant?.share_id === ownership.legacy_share_id);
+  const agentName = ownership.agent_name;
   let items = inspectReviewerAccess(
-    grants, expectedItemIds, ownership.legacy_share_id, legacyMayAlreadyBeRevoked,
+    listReviewerAccess(passCli, run, agentName), expectedItemIds,
   );
   assertSavedReviewerLocators(ownership, items);
   for (const provider of REVIEWER_PROVIDERS) {
     if (items[provider].share_id !== null) continue;
     run(passCli, [
-      'agent', 'access', 'grant', REVIEWER_AGENT,
-      '--vault-name', REVIEWER_VAULT,
+      'agent', 'access', 'grant', agentName,
+      '--vault-name', CREDENTIAL_VAULT,
       '--item-title', REVIEWER_ITEMS[provider],
       '--role', 'viewer',
     ]);
   }
-  grants = listReviewerAccess(passCli, run);
-  legacyPresent = ownership.legacy_share_id !== null
-    && grants.some((grant) => grant?.share_id === ownership.legacy_share_id);
-  items = inspectReviewerAccess(
-    grants, expectedItemIds, ownership.legacy_share_id, legacyMayAlreadyBeRevoked,
-  );
+  items = inspectReviewerAccess(listReviewerAccess(passCli, run, agentName), expectedItemIds);
   if (!reviewerLocatorsComplete(items)) {
     throw new Error('Reviewer item access grant is missing');
   }
   assertSavedReviewerLocators(ownership, items);
-  const provisioning = reviewerOwnership(
-    ownership.agent_id, 'provisioning', items, ownership.legacy_share_id,
-  );
-  if (JSON.stringify(ownership) !== JSON.stringify(provisioning)) {
-    writeReviewerOwnership(
-      ownershipPath, ownership.agent_id, 'provisioning', items, ownership.legacy_share_id,
-    );
-  }
+  writeReviewerOwnership(ownershipPath, agentName, ownership.agent_id, 'provisioning', items);
   await verifyReviewerFields({ home, fieldReader, items });
-  if (legacyPresent) {
-    run(passCli, [
-      'agent', 'access', 'revoke', '--share-id', ownership.legacy_share_id, REVIEWER_AGENT,
-    ]);
-    const afterRevoke = listReviewerAccess(passCli, run);
-    const finalItems = inspectReviewerAccess(afterRevoke, expectedItemIds);
-    if (!reviewerLocatorsComplete(finalItems)) {
-      throw new Error('Reviewer item access grant is missing after legacy revocation');
-    }
-    items = finalItems;
-  }
-  writeReviewerOwnership(ownershipPath, ownership.agent_id, 'ready', items);
+  writeReviewerOwnership(ownershipPath, agentName, ownership.agent_id, 'ready', items);
   return items;
 }
 
@@ -694,6 +668,7 @@ export async function provisionReviewerAgent({
   fieldReader = readProtonField,
   tokenAuthenticator = authenticateReviewerToken,
   now = () => Date.now(),
+  hostname = osHostname(),
 }) {
   if (!home || !passCli) throw new Error('reviewer agent setup requires home and pass-cli');
   const createHelp = run(passCli, ['agent', 'create', '--help']);
@@ -705,11 +680,11 @@ export async function provisionReviewerAgent({
   const vaults = parseValueFreeList(
     run(passCli, ['vault', 'list', '--output', 'json']), 'vault list', 'vaults',
   );
-  if (vaults.filter((vault) => vault?.name === REVIEWER_VAULT).length !== 1) {
-    throw new Error('pass-cli must expose exactly one Personal vault');
+  if (vaults.filter((vault) => vault?.name === CREDENTIAL_VAULT).length !== 1) {
+    throw new Error(`pass-cli must expose exactly one ${CREDENTIAL_VAULT} vault`);
   }
   const availableItems = parseValueFreeList(
-    run(passCli, ['item', 'list', '--vault-name', REVIEWER_VAULT, '--output', 'json']),
+    run(passCli, ['item', 'list', '--vault-name', CREDENTIAL_VAULT, '--output', 'json']),
     'item list',
     'items',
   );
@@ -728,19 +703,26 @@ export async function provisionReviewerAgent({
   const ownershipPath = join(directory, REVIEWER_STATE_FILE);
   const stagingPath = join(directory, REVIEWER_STAGING_FILE);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const agentName = `${REVIEWER_AGENT_PREFIX}-${machineName(directory, hostname)}`;
   let agents = parseValueFreeList(
     run(passCli, ['agent', 'list', '--output', 'json']), 'agent list', 'agents',
-  ).filter((agent) => agent?.name === REVIEWER_AGENT);
+  ).filter((agent) => agent?.name === agentName);
   if (agents.length > 1) {
-    throw new Error('multiple discord-ferry-reviewers agents exist; remove duplicates before setup');
+    throw new Error(`multiple ${agentName} agents exist; remove duplicates before setup`);
   }
+  const migrated = retireSharedCredential({
+    ownershipPath,
+    ownershipFile: REVIEWER_STATE_FILE,
+    tokenPath,
+    tokenFile: REVIEWER_TOKEN_FILE,
+    sharedName: REVIEWER_AGENT_PREFIX,
+  });
   const ownershipEntry = lstatOrNull(ownershipPath);
   let ownership = ownershipEntry ? readReviewerOwnership(home) : null;
   const tokenEntry = secureRegularFile(tokenPath, REVIEWER_TOKEN_FILE);
   const stagingEntry = lstatOrNull(stagingPath);
   let created = false;
   let recovered = false;
-  let migrated = false;
 
   if (stagingEntry) {
     const stagedToken = readReviewerCreation(stagingPath);
@@ -752,12 +734,12 @@ export async function provisionReviewerAgent({
     }
     const agentId = reviewerAgentId(agents[0]);
     const reboundToken = parseAgentToken(run(passCli, [
-      'agent', 'renew', '--expiration', '3m', '--output', 'json', REVIEWER_AGENT,
+      'agent', 'renew', '--expiration', '3m', '--output', 'json', agentName,
     ]));
     await tokenAuthenticator(passCli, reboundToken);
     writeAtomic(tokenPath, reboundToken, null, 0o600);
     ownership = writeReviewerOwnership(
-      ownershipPath, agentId, 'provisioning', emptyReviewerItems(),
+      ownershipPath, agentName, agentId, 'provisioning', emptyReviewerItems(),
     );
     rmSync(stagingPath, { force: true });
     recovered = true;
@@ -766,23 +748,23 @@ export async function provisionReviewerAgent({
       throw new Error('Reviewer local credential state has no matching agent');
     }
     createRunner(passCli, [
-      'agent', 'create', REVIEWER_AGENT, '--expiration', '3m',
+      'agent', 'create', agentName, '--expiration', '3m',
     ], stagingPath);
     readReviewerCreation(stagingPath);
     agents = parseValueFreeList(
       run(passCli, ['agent', 'list', '--output', 'json']), 'agent list', 'agents',
-    ).filter((agent) => agent?.name === REVIEWER_AGENT);
+    ).filter((agent) => agent?.name === agentName);
     if (agents.length !== 1) {
       throw new Error('Created reviewer agent could not be identified uniquely');
     }
     const agentId = reviewerAgentId(agents[0]);
     const reboundToken = parseAgentToken(run(passCli, [
-      'agent', 'renew', '--expiration', '3m', '--output', 'json', REVIEWER_AGENT,
+      'agent', 'renew', '--expiration', '3m', '--output', 'json', agentName,
     ]));
     await tokenAuthenticator(passCli, reboundToken);
     writeAtomic(tokenPath, reboundToken, null, 0o600);
     ownership = writeReviewerOwnership(
-      ownershipPath, agentId, 'provisioning', emptyReviewerItems(),
+      ownershipPath, agentName, agentId, 'provisioning', emptyReviewerItems(),
     );
     rmSync(stagingPath, { force: true });
     created = true;
@@ -790,39 +772,31 @@ export async function provisionReviewerAgent({
     const agentId = reviewerAgentId(agents[0]);
     if (!tokenEntry) throw new Error('Reviewer token file is missing');
     if (!ownership) {
-      const legacyShareId = reviewerLegacyShare(listReviewerAccess(passCli, run));
-      if (legacyShareId === null) {
-        throw new Error('Reviewer agent exists without a matching ownership record');
-      }
-      ownership = writeReviewerOwnership(
-        ownershipPath, agentId, 'provisioning', emptyReviewerItems(), legacyShareId,
-      );
-      migrated = true;
-    } else if (ownership.agent_id !== agentId) {
+      throw new Error('Reviewer agent exists without a matching ownership record');
+    }
+    if (ownership.agent_id !== agentId || ownership.agent_name !== agentName) {
       throw new Error('Reviewer agent does not match its ownership record');
     }
   }
 
+  // Look before renewing: access nobody expected must stop setup with nothing changed.
+  const currentItems = inspectReviewerAccess(
+    listReviewerAccess(passCli, run, agentName), expectedItemIds,
+  );
+  assertSavedReviewerLocators(ownership, currentItems);
   const expireTime = Number(agents[0]?.expire_time);
   const expired = Number.isFinite(expireTime) && expireTime <= Math.floor(now() / 1000);
   let renewed = false;
   if (expired) {
     const response = run(passCli, [
-      'agent', 'renew', '--expiration', '3m', '--output', 'json', REVIEWER_AGENT,
+      'agent', 'renew', '--expiration', '3m', '--output', 'json', agentName,
     ]);
     writeAtomic(tokenPath, parseAgentToken(response), null, 0o600);
     renewed = true;
   }
 
-  const grants = listReviewerAccess(passCli, run);
-  const legacyMayAlreadyBeRevoked = ownership.legacy_share_id !== null
-    && reviewerLocatorsComplete(ownership.items);
-  const currentItems = inspectReviewerAccess(
-    grants, expectedItemIds, ownership.legacy_share_id, legacyMayAlreadyBeRevoked,
-  );
-  assertSavedReviewerLocators(ownership, currentItems);
   const complete = reviewerLocatorsComplete(currentItems);
-  if (ownership.state === 'ready' && ownership.legacy_share_id === null && complete) {
+  if (ownership.state === 'ready' && complete) {
     await verifyReviewerFields({ home, fieldReader, items: currentItems });
   } else {
     await reconcileReviewerGrants({
@@ -834,7 +808,7 @@ export async function provisionReviewerAgent({
 
 function context7GrantDigest() {
   return createHash('sha256').update(JSON.stringify({
-    vault: CONTEXT7_VAULT,
+    vault: CREDENTIAL_VAULT,
     item: CONTEXT7_ITEM,
     role: 'viewer',
   })).digest('hex');
@@ -848,11 +822,11 @@ function context7AgentId(agent) {
   return String(id);
 }
 
-function context7Ownership(agentId, state, access = null) {
+function context7Ownership(agentName, agentId, state, access = null) {
   return {
     version: CONTEXT7_STATE_VERSION,
     agent_id: agentId,
-    agent_name: CONTEXT7_AGENT,
+    agent_name: agentName,
     state,
     share_id: access?.shareId ?? null,
     item_id: access?.itemId ?? null,
@@ -868,7 +842,7 @@ function secureRegularFile(path, label) {
   return info;
 }
 
-function readContext7Ownership(path) {
+function readContext7Ownership(path, agentName) {
   if (!secureRegularFile(path, CONTEXT7_STATE_FILE)) return null;
   let document;
   try {
@@ -877,17 +851,6 @@ function readContext7Ownership(path) {
     throw new Error('Context7 ownership record is invalid');
   }
   const keys = Object.keys(document ?? {}).sort();
-  const legacyKeys = ['agent_id', 'agent_name', 'grant_sha256', 'state', 'version'];
-  if (JSON.stringify(keys) === JSON.stringify(legacyKeys)
-      && document.version === 1
-      && document.agent_name === CONTEXT7_AGENT
-      && typeof document.agent_id === 'string'
-      && document.agent_id.length > 0
-      && ['creating', 'ready'].includes(document.state)
-      && document.grant_sha256 === context7GrantDigest()) {
-    return { ...document, version: CONTEXT7_STATE_VERSION, state: 'creating',
-      share_id: null, item_id: null };
-  }
   const expectedKeys = [
     'agent_id', 'agent_name', 'grant_sha256', 'item_id', 'share_id', 'state', 'version',
   ];
@@ -902,7 +865,7 @@ function readContext7Ownership(path) {
       || document.version !== CONTEXT7_STATE_VERSION
       || typeof document.agent_id !== 'string'
       || document.agent_id.length === 0
-      || document.agent_name !== CONTEXT7_AGENT
+      || document.agent_name !== agentName
       || !['creating', 'ready'].includes(document.state)
       || (!completeAccess && !pendingAccess)
       || document.grant_sha256 !== context7GrantDigest()) {
@@ -911,8 +874,9 @@ function readContext7Ownership(path) {
   return document;
 }
 
-function writeContext7Ownership(path, agentId, state, access = null) {
-  writeAtomic(path, `${JSON.stringify(context7Ownership(agentId, state, access))}\n`, null, 0o600);
+function writeContext7Ownership(path, agentName, agentId, state, access = null) {
+  const document = context7Ownership(agentName, agentId, state, access);
+  writeAtomic(path, `${JSON.stringify(document)}\n`, null, 0o600);
 }
 
 async function verifyContext7Field({ home, fieldReader, access }) {
@@ -926,10 +890,10 @@ async function verifyContext7Field({ home, fieldReader, access }) {
   });
 }
 
-function readContext7AccessGrant(passCli, run) {
+function readContext7AccessGrant(passCli, run, agentName) {
   const grants = parseValueFreeList(run(passCli, [
     'personal-access-token', 'access', 'list-access',
-    '--personal-access-token-name', CONTEXT7_AGENT,
+    '--personal-access-token-name', agentName,
     '--output', 'json',
   ]), 'access list', 'accesses');
   if (grants.length !== 1) {
@@ -949,6 +913,7 @@ function readContext7AccessGrant(passCli, run) {
 }
 
 async function createContext7Agent({
+  agentName,
   home,
   passCli,
   run,
@@ -958,30 +923,30 @@ async function createContext7Agent({
   recovered,
 }) {
   const created = run(passCli, [
-    'agent', 'create', CONTEXT7_AGENT, '--expiration', '3m',
+    'agent', 'create', agentName, '--expiration', '3m',
   ]);
   const token = parseAgentToken(created);
-  writeContext7Ownership(ownershipPath, CONTEXT7_PENDING_AGENT_ID, 'creating');
+  writeContext7Ownership(ownershipPath, agentName, CONTEXT7_PENDING_AGENT_ID, 'creating');
   writeAtomic(tokenPath, token, null, 0o600);
   const agents = parseValueFreeList(
     run(passCli, ['agent', 'list', '--output', 'json']),
     'agent list',
     'agents',
-  ).filter((agent) => agent?.name === CONTEXT7_AGENT);
+  ).filter((agent) => agent?.name === agentName);
   if (agents.length !== 1) {
     throw new Error('created Context7 agent could not be identified uniquely');
   }
   const agentId = context7AgentId(agents[0]);
-  writeContext7Ownership(ownershipPath, agentId, 'creating');
+  writeContext7Ownership(ownershipPath, agentName, agentId, 'creating');
   run(passCli, [
-    'agent', 'access', 'grant', CONTEXT7_AGENT,
-    '--vault-name', CONTEXT7_VAULT,
+    'agent', 'access', 'grant', agentName,
+    '--vault-name', CREDENTIAL_VAULT,
     '--item-title', CONTEXT7_ITEM,
     '--role', 'viewer',
   ]);
-  const access = readContext7AccessGrant(passCli, run);
+  const access = readContext7AccessGrant(passCli, run, agentName);
   await verifyContext7Field({ home, fieldReader, access });
-  writeContext7Ownership(ownershipPath, agentId, 'ready', access);
+  writeContext7Ownership(ownershipPath, agentName, agentId, 'ready', access);
   return { created: true, renewed: false, recovered };
 }
 
@@ -991,6 +956,7 @@ export async function provisionContext7Agent({
   run = runPassCli,
   fieldReader = readProtonField,
   now = () => Date.now(),
+  hostname = osHostname(),
 }) {
   if (!home || !passCli) throw new Error('Context7 agent setup requires home and pass-cli');
   const help = run(passCli, ['agent', 'access', 'grant', '--help']);
@@ -1002,11 +968,11 @@ export async function provisionContext7Agent({
     'vault list',
     'vaults',
   );
-  if (vaults.filter((vault) => vault?.name === CONTEXT7_VAULT).length !== 1) {
-    throw new Error('pass-cli must expose exactly one Personal vault');
+  if (vaults.filter((vault) => vault?.name === CREDENTIAL_VAULT).length !== 1) {
+    throw new Error(`pass-cli must expose exactly one ${CREDENTIAL_VAULT} vault`);
   }
   const items = parseValueFreeList(
-    run(passCli, ['item', 'list', '--vault-name', CONTEXT7_VAULT, '--output', 'json']),
+    run(passCli, ['item', 'list', '--vault-name', CREDENTIAL_VAULT, '--output', 'json']),
     'item list',
     'items',
   );
@@ -1018,15 +984,23 @@ export async function provisionContext7Agent({
     'agent list',
     'agents',
   );
-  const matchingAgents = agents.filter((agent) => agent?.name === CONTEXT7_AGENT);
-  if (matchingAgents.length > 1) {
-    throw new Error('multiple discord-ferry-context7 agents exist; remove duplicates before setup');
-  }
-
   const credentialDirectory = join(home, '.config', 'discord-ferry');
   const tokenPath = join(credentialDirectory, CONTEXT7_TOKEN_FILE);
   const ownershipPath = join(credentialDirectory, CONTEXT7_STATE_FILE);
-  const ownership = readContext7Ownership(ownershipPath);
+  const agentName = `${CONTEXT7_AGENT_PREFIX}-${machineName(credentialDirectory, hostname)}`;
+  const matchingAgents = agents.filter((agent) => agent?.name === agentName);
+  if (matchingAgents.length > 1) {
+    throw new Error(`multiple ${agentName} agents exist; remove duplicates before setup`);
+  }
+
+  retireSharedCredential({
+    ownershipPath,
+    ownershipFile: CONTEXT7_STATE_FILE,
+    tokenPath,
+    tokenFile: CONTEXT7_TOKEN_FILE,
+    sharedName: CONTEXT7_AGENT_PREFIX,
+  });
+  const ownership = readContext7Ownership(ownershipPath, agentName);
   if (matchingAgents.length === 1) {
     const agent = matchingAgents[0];
     const agentId = context7AgentId(agent);
@@ -1036,10 +1010,11 @@ export async function provisionContext7Agent({
       throw new Error('Context7 agent exists without a matching ownership record');
     }
     if (ownership.state === 'creating') {
-      run(passCli, ['agent', 'delete', CONTEXT7_AGENT]);
+      run(passCli, ['agent', 'delete', agentName]);
       rmSync(tokenPath, { force: true });
       rmSync(ownershipPath, { force: true });
       return createContext7Agent({
+        agentName,
         home,
         passCli,
         run,
@@ -1052,24 +1027,22 @@ export async function provisionContext7Agent({
     if (!secureRegularFile(tokenPath, CONTEXT7_TOKEN_FILE)) {
       throw new Error('Context7 token file is missing');
     }
+    const access = readContext7AccessGrant(passCli, run, agentName);
+    if (access.shareId !== ownership.share_id || access.itemId !== ownership.item_id) {
+      throw new Error('Context7 access identifiers changed');
+    }
     const expireTime = Number(agent.expire_time);
     const expired = Number.isFinite(expireTime)
       && expireTime <= Math.floor(now() / 1000);
     if (expired) {
       const renewed = run(passCli, [
-        'agent', 'renew', '--expiration', '3m', '--output', 'json', CONTEXT7_AGENT,
+        'agent', 'renew', '--expiration', '3m', '--output', 'json', agentName,
       ]);
       writeAtomic(tokenPath, parseAgentToken(renewed), null, 0o600);
-      await verifyContext7Field({ home, fieldReader, access: {
-        shareId: ownership.share_id,
-        itemId: ownership.item_id,
-      } });
+      await verifyContext7Field({ home, fieldReader, access });
       return { created: false, renewed: true, recovered: false };
     }
-    await verifyContext7Field({ home, fieldReader, access: {
-      shareId: ownership.share_id,
-      itemId: ownership.item_id,
-    } });
+    await verifyContext7Field({ home, fieldReader, access });
     return { created: false, renewed: false, recovered: false };
   }
   if (ownership || lstatOrNull(tokenPath)) {
@@ -1077,6 +1050,7 @@ export async function provisionContext7Agent({
   }
 
   return createContext7Agent({
+    agentName,
     home,
     passCli,
     run,

@@ -94,6 +94,9 @@ export function context7Environment(source, key) {
   return environment;
 }
 
+// Version 3 records belong to this Mac's own identity. Earlier ones name the retired shared one.
+export const CONTEXT7_STATE_VERSION = 3;
+
 export function readContext7Access(home) {
   const path = join(home, '.config', 'discord-ferry', 'context7-agent.json');
   const info = lstatSync(path);
@@ -101,7 +104,7 @@ export function readContext7Access(home) {
     throw new Error('Context7 ownership record is unsafe');
   }
   const record = JSON.parse(readFileSync(path, 'utf8'));
-  if (record?.version !== 2
+  if (record?.version !== CONTEXT7_STATE_VERSION
       || record.state !== 'ready'
       || typeof record.share_id !== 'string'
       || record.share_id.length === 0

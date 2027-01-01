@@ -2169,11 +2169,11 @@ def test_reviewer_fresh_identity_binds_before_exact_grants(tmp_path: Path) -> No
         "recovered": False,
     }
     assert report["mutations"] == [
-        "agent create discord-ferry-reviewers --expiration 3m",
-        "agent renew --expiration 3m --output json discord-ferry-reviewers",
-        "agent access grant discord-ferry-reviewers --vault-name Personal "
+        "agent create discord-ferry-reviewers-test-mac --expiration 3m",
+        "agent renew --expiration 3m --output json discord-ferry-reviewers-test-mac",
+        "agent access grant discord-ferry-reviewers-test-mac --vault-name PortalPilot "
         "--item-title Mistral Vibe API Key --role viewer",
-        "agent access grant discord-ferry-reviewers --vault-name Personal "
+        "agent access grant discord-ferry-reviewers-test-mac --vault-name PortalPilot "
         "--item-title QwenCloud API Key --role viewer",
     ]
     assert report["field_reads"] == 4
@@ -2190,7 +2190,7 @@ def test_reviewer_grant_reconciliation_adds_only_the_missing_item(tmp_path: Path
     report = json.loads(result.stdout)
     assert report["error"] is None
     assert report["mutations"] == [
-        "agent access grant discord-ferry-reviewers --vault-name Personal "
+        "agent access grant discord-ferry-reviewers-test-mac --vault-name PortalPilot "
         "--item-title QwenCloud API Key --role viewer"
     ]
     assert report["ownership"]["state"] == "ready"
@@ -2209,50 +2209,9 @@ def test_reviewer_healthy_and_renewal_paths_verify_both_fields(tmp_path: Path) -
         "recovered": False,
     }
     assert report["mutations"] == [
-        "agent renew --expiration 3m --output json discord-ferry-reviewers"
+        "agent renew --expiration 3m --output json discord-ferry-reviewers-test-mac"
     ]
     assert report["field_reads"] == 4
-
-
-def test_reviewer_legacy_fingerprint_migrates_then_revokes_exact_share(
-    tmp_path: Path,
-) -> None:
-    result = _reviewer_agent_fixture(tmp_path, "legacy")
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["first"]["migrated"] is True
-    assert report["mutations"][-1] == (
-        "agent access revoke --share-id legacy-share discord-ferry-reviewers"
-    )
-    assert report["ownership"]["state"] == "ready"
-    assert report["ownership"]["legacy_share_id"] is None
-    assert {grant["type"] for grant in report["grants"]} == {"item"}
-
-
-def test_reviewer_interrupted_after_legacy_revoke_converges(tmp_path: Path) -> None:
-    result = _reviewer_agent_fixture(tmp_path, "post-revoke-recovery")
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["error"] is None
-    assert report["mutations"] == []
-    assert report["field_reads"] == 2
-    assert report["ownership"]["state"] == "ready"
-    assert report["ownership"]["legacy_share_id"] is None
-
-
-@pytest.mark.parametrize(
-    "fixture",
-    ["legacy-revoke-failure", "legacy-revoke-persistence", "legacy-wrong-share"],
-)
-def test_reviewer_legacy_revoke_stops_on_unverified_remote_state(
-    tmp_path: Path, fixture: str
-) -> None:
-    result = _reviewer_agent_fixture(tmp_path, fixture)
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["error"]
-    assert report["ownership"]["state"] == "provisioning"
-    assert report["ownership"]["legacy_share_id"] == "legacy-share"
 
 
 def test_reviewer_staged_recovery_binds_without_new_creation(tmp_path: Path) -> None:
@@ -2262,10 +2221,10 @@ def test_reviewer_staged_recovery_binds_without_new_creation(tmp_path: Path) -> 
     assert report["first"]["recovered"] is True
     assert not any(call.startswith("agent create ") for call in report["mutations"])
     assert report["mutations"] == [
-        "agent renew --expiration 3m --output json discord-ferry-reviewers",
-        "agent access grant discord-ferry-reviewers --vault-name Personal "
+        "agent renew --expiration 3m --output json discord-ferry-reviewers-test-mac",
+        "agent access grant discord-ferry-reviewers-test-mac --vault-name PortalPilot "
         "--item-title Mistral Vibe API Key --role viewer",
-        "agent access grant discord-ferry-reviewers --vault-name Personal "
+        "agent access grant discord-ferry-reviewers-test-mac --vault-name PortalPilot "
         "--item-title QwenCloud API Key --role viewer",
     ]
     assert report["authentications"] == 1
@@ -2291,6 +2250,7 @@ def test_reviewer_rejects_same_named_item_from_another_vault(tmp_path: Path) -> 
         "unsafe-staging",
         "ambiguous-staged",
         "orphan-token",
+        "unrecorded-agent",
     ],
 )
 def test_reviewer_unbound_or_unsafe_state_stops_without_unsafe_mutation(
@@ -2300,7 +2260,7 @@ def test_reviewer_unbound_or_unsafe_state_stops_without_unsafe_mutation(
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["error"]
-    if fixture in {"unsafe-staging", "ambiguous-staged", "orphan-token"}:
+    if fixture in {"unsafe-staging", "ambiguous-staged", "orphan-token", "unrecorded-agent"}:
         assert report["mutations"] == []
     assert "FERRY_SECRET_CANARY" not in result.stdout + result.stderr
 
@@ -2323,9 +2283,9 @@ def test_context7_agent_is_item_limited_and_repeatable(tmp_path: Path) -> None:
         "agent",
         "access",
         "grant",
-        "discord-ferry-context7",
+        "discord-ferry-context7-test-mac",
         "--vault-name",
-        "Personal",
+        "PortalPilot",
         "--item-title",
         "Context7 API Key",
         "--role",
@@ -2335,9 +2295,9 @@ def test_context7_agent_is_item_limited_and_repeatable(tmp_path: Path) -> None:
     assert report["field_reads"] == 2
     assert report["token_mode"] == report["ownership_mode"] == 0o600
     assert report["ownership"] == {
-        "version": 2,
+        "version": 3,
         "agent_id": "context7-agent-id-1",
-        "agent_name": "discord-ferry-context7",
+        "agent_name": "discord-ferry-context7-test-mac",
         "state": "ready",
         "share_id": "context7-item-share-id",
         "item_id": "context7-item-id",
@@ -2375,7 +2335,7 @@ def test_context7_agent_recovers_its_matching_interrupted_creation(tmp_path: Pat
     report = json.loads(result.stdout)
     assert report["first"] is None
     assert report["second"] == {"created": True, "renewed": False, "recovered": True}
-    assert report["delete_calls"] == [["agent", "delete", "discord-ferry-context7"]]
+    assert report["delete_calls"] == [["agent", "delete", "discord-ferry-context7-test-mac"]]
     assert report["create_count"] == report["grant_count"] == 2
     assert report["ownership"]["agent_id"] == "context7-agent-id-2"
 
@@ -2386,7 +2346,7 @@ def test_context7_agent_recovers_when_post_create_list_fails(tmp_path: Path) -> 
     report = json.loads(result.stdout)
     assert report["first"] is None
     assert report["second"] == {"created": True, "renewed": False, "recovered": True}
-    assert report["delete_calls"] == [["agent", "delete", "discord-ferry-context7"]]
+    assert report["delete_calls"] == [["agent", "delete", "discord-ferry-context7-test-mac"]]
     assert report["create_count"] == 2
     assert report["grant_count"] == 1
     assert report["ownership"]["agent_id"] == "context7-agent-id-2"
@@ -2421,6 +2381,93 @@ def test_context7_agent_refuses_unsafe_local_state(
     assert report["create_count"] == report["grant_count"] == 1
     assert report["renew_count"] == 0
     assert report["delete_calls"] == []
+
+
+def test_reviewer_shared_identity_is_replaced_locally_and_left_alone_in_proton(
+    tmp_path: Path,
+) -> None:
+    result = _reviewer_agent_fixture(tmp_path, "shared-record")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["error"] is None
+    assert report["first"]["created"] is report["first"]["migrated"] is True
+    assert report["second"]["created"] is report["second"]["migrated"] is False
+    assert all("discord-ferry-reviewers-test-mac" in call for call in report["mutations"])
+    assert report["ownership"]["agent_name"] == "discord-ferry-reviewers-test-mac"
+    assert report["ownership"]["state"] == "ready"
+    assert report["agents"][0] == {
+        "id": "shared-id",
+        "name": "discord-ferry-reviewers",
+        "expire_time": 1,
+    }
+
+
+@pytest.mark.parametrize("fixture", ["shared-record", "shared-record-v1"])
+def test_context7_shared_identity_is_replaced_locally_and_left_alone_in_proton(
+    tmp_path: Path, fixture: str
+) -> None:
+    result = _context7_agent_fixture(tmp_path, fixture)
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["error"] is None
+    assert report["first"] == {"created": True, "renewed": False, "recovered": False}
+    assert report["create_count"] == report["grant_count"] == 1
+    assert report["delete_calls"] == []
+    assert report["agents"][0]["pat_id"] == "old-context7-id"
+    assert report["ownership"]["agent_name"] == "discord-ferry-context7-test-mac"
+
+
+def test_unexpected_access_stops_setup_before_it_renews_anything(tmp_path: Path) -> None:
+    result = _reviewer_agent_fixture(tmp_path / "reviewer", "expired-unknown-grant")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["error"] == "Reviewer access grants are invalid"
+    assert report["mutations"] == []
+
+    for fixture, error in (
+        ("expired-extra-grant", "Context7 agent must have exactly one access grant"),
+        ("expired-changed-grant", "Context7 access identifiers changed"),
+    ):
+        result = _context7_agent_fixture(tmp_path / fixture, fixture)
+        assert result.returncode == 0, result.stderr
+        report = json.loads(result.stdout)
+        assert report["error"] == error
+        assert report["renew_count"] == 0
+
+
+def test_context7_own_record_without_its_agent_stops(tmp_path: Path) -> None:
+    result = _context7_agent_fixture(tmp_path, "own-record-gone")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["error"] == "Context7 local credential state has no matching agent"
+    assert report["create_count"] == 0
+    assert report["ownership"]["agent_id"] == "old-context7-id"
+
+
+def test_two_macs_with_one_proton_account_keep_separate_working_access(tmp_path: Path) -> None:
+    result = _run(
+        "node",
+        "tests/fixtures/agent_compat_runner.mjs",
+        "two-macs",
+        "--home",
+        str(tmp_path),
+        "--json",
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["reports"] == [[True, True], [True, True], [False, False], [False, False]]
+    first, second = report["names"]
+    assert first != second
+    assert all(
+        re.fullmatch(r"discord-ferry-reviewers-same-mac-[0-9a-f]{6}", n) for n in (first, second)
+    )
+    assert report["context7_ready"] == ["id Context7 API Key"] * 2
+    assert not any(" delete " in f" {call} " for call in report["mutations"])
+    assert report["agents"][:2] == [["discord-ferry-reviewers", []], ["discord-ferry-context7", []]]
+    assert [sorted(grants) for _, grants in report["agents"][2:]] == [
+        ["Mistral Vibe API Key", "QwenCloud API Key"],
+        ["Context7 API Key"],
+    ] * 2
 
 
 def test_bootstrap_provisions_reviewer_and_context7_credentials() -> None:
@@ -3461,6 +3508,7 @@ def test_reviewer_ownership_accepts_valid_lifecycle_records(tmp_path: Path, fixt
     [
         ("malformed", "Reviewer ownership record is invalid"),
         ("wrong-version", "Reviewer ownership record is invalid"),
+        ("shared-name", "Reviewer ownership record is invalid"),
         ("wrong-digest", "Reviewer ownership record is invalid"),
         ("extra-key", "Reviewer ownership record is invalid"),
         ("symbolic", "reviewer-agent.json must be a regular file"),
