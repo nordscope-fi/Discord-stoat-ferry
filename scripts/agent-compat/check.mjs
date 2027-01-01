@@ -638,7 +638,7 @@ export function critiqueContractReport(skillText, commandText) {
   requireClause(/^allowed-tools:[^\n]*\bBash\b/mu.test(skillText), 'shell access');
   requireClause(
     /critique-budget\.mjs\s+claim\s+--design\s+<path>/u.test(skillText)
-      && /before it creates the fresh-context reviewer/iu.test(skillText),
+      && /before it runs the Codex reviewer/iu.test(skillText),
     'pre-dispatch claim',
   );
   requireClause(

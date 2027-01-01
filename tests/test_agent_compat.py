@@ -200,7 +200,7 @@ def _critique_contract_fixture(tmp_path: Path) -> tuple[Path, Path]:
     skill = tmp_path / "df-critique.md"
     skill.write_text(
         "allowed-tools: Bash, Read, Grep, Glob\n"
-        "Run before it creates the fresh-context reviewer:\n"
+        "Run before it runs the Codex reviewer:\n"
         "node scripts/agent-compat/critique-budget.mjs claim --design <path>\n"
         "node scripts/agent-compat/critique-budget.mjs complete --design <path>\n"
         "node scripts/agent-compat/critique-budget.mjs decide --design <path>\n"
