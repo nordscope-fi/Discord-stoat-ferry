@@ -179,7 +179,7 @@
       {
         "id": "qwen4-max",
         "name": "QwenCloud qwen4-max",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1",
         "envKey": "BAILIAN_TOKEN_PLAN_API_KEY",
         "generationConfig": {
           "extra_body": {
@@ -191,7 +191,7 @@
       {
         "id": "qwen3.6-flash",
         "name": "QwenCloud qwen3.6-flash",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1",
         "envKey": "BAILIAN_TOKEN_PLAN_API_KEY"
       }
     ]
@@ -203,7 +203,7 @@
   },
   "model": {
     "name": "qwen4-max",
-    "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+    "baseUrl": "https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1"
   },
   "fastModel": "qwen3.6-flash",
   "agents": {

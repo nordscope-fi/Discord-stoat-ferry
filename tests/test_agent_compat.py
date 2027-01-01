@@ -1469,6 +1469,20 @@ def test_qwen_template_pins_models_without_an_inline_credential() -> None:
     assert providers["qwen3.6-flash"]["envKey"] == "BAILIAN_TOKEN_PLAN_API_KEY"
 
 
+def test_every_qwen_address_points_at_the_frankfurt_service() -> None:
+    base = "https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1"
+    template = json.loads(
+        (REPO / "config/agent-compat/qwen-settings.json").read_text(encoding="utf-8")
+    )
+    providers = template["modelProviders"]["openai"]
+    assert len(providers) == 2
+    assert {item["baseUrl"] for item in providers} == {base}
+    assert template["model"]["baseUrl"] == base
+    result = _run("node", "scripts/agent-compat/qwen-review.mjs", "--self-test")
+    assert result.returncode == 0, result.stderr
+    assert f"{base}/chat/completions" in result.stderr
+
+
 @pytest.mark.parametrize("host", ["qwen", "codex", "vibe"])
 def test_generated_host_secret_scan_rejects_each_host_fixture(host: str) -> None:
     result = _run(

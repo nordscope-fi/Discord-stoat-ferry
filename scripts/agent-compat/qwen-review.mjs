@@ -20,7 +20,7 @@ export { QWEN_SCHEMA_FAILURE_REASONS };
 
 export const QWEN_MODEL = 'qwen4-max';
 export const QWEN_URL =
-  'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions';
+  'https://eu-central-1.maas.qwencloudapi.com/compatible-mode/v1/chat/completions';
 export const QWEN_COMPLETION_TOKENS = 32768;
 export const QWEN_DEADLINES = Object.freeze({
   connectionMs: 60000,
