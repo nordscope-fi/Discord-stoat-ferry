@@ -868,7 +868,7 @@ switch (mode) {
       codex: makeReviewFailureRecord({
         adapter: 'codex',
         slot: 'codex',
-        requestedModel: 'gpt-5.6-sol',
+        requestedModel: 'gpt-6.2-sol',
         provider: 'codex',
         failureClass: 'provider',
         failureStage: 'codex-response',
@@ -1176,8 +1176,8 @@ switch (mode) {
     const codex = async ({ slot }) => makeReviewRecord({
       adapter: 'codex',
       slot,
-      requestedModel: 'gpt-5.6-sol',
-      resolvedModel: 'gpt-5.6-sol',
+      requestedModel: 'gpt-6.2-sol',
+      resolvedModel: 'gpt-6.2-sol',
       sessionId: 'clean-codex',
       durationMs: 1,
       status: 'valid',
@@ -1504,7 +1504,7 @@ switch (mode) {
     if (argument !== 'missing-session' && argument !== 'no-thread') {
       writeFileSync(sessionPath, [
         turnContext('gpt-5.5'),
-        turnContext(argument === 'wrong-model' ? 'gpt-5.5' : 'gpt-5.6-sol',
+        turnContext(argument === 'wrong-model' ? 'gpt-5.5' : 'gpt-6.2-sol',
           argument === 'writable-sandbox' ? 'workspace-write' : 'read-only'),
       ].join(''));
     }
@@ -1514,7 +1514,7 @@ switch (mode) {
       writeFileSync(join(
         sessionDirectory,
         'rollout-2026-11-30T23-59-59-019e9999-9999-9999-9999-999999999999.jsonl',
-      ), turnContext('gpt-5.6-sol'));
+      ), turnContext('gpt-6.2-sol'));
     }
     const started = `${JSON.stringify({ type: 'thread.started', thread_id: threadId })}\n`
       + `${JSON.stringify({ type: 'turn.completed' })}\n`;
@@ -1981,8 +1981,8 @@ switch (mode) {
       codex: async ({ slot }) => makeReviewRecord({
         adapter: 'codex',
         slot,
-        requestedModel: 'gpt-5.6-sol',
-        resolvedModel: 'gpt-5.6-sol',
+        requestedModel: 'gpt-6.2-sol',
+        resolvedModel: 'gpt-6.2-sol',
         sessionId: 'codex-session',
         durationMs: 1,
         status: 'valid',
@@ -2057,8 +2057,8 @@ switch (mode) {
     const codex = async ({ slot }) => makeReviewRecord({
       adapter: 'codex',
       slot,
-      requestedModel: 'gpt-5.6-sol',
-      resolvedModel: 'gpt-5.6-sol',
+      requestedModel: 'gpt-6.2-sol',
+      resolvedModel: 'gpt-6.2-sol',
       sessionId: 'codex-session',
       durationMs: 1,
       status: 'valid',
@@ -2106,7 +2106,7 @@ switch (mode) {
     const validCodex = ({ slot }) => valid({
       adapter: 'codex',
       slot,
-      requestedModel: 'gpt-5.6-sol',
+      requestedModel: 'gpt-6.2-sol',
     });
     const validQwen = ({ slot }) => valid({
       adapter: 'qwen-api',
@@ -2210,8 +2210,8 @@ switch (mode) {
     const codexRecord = () => makeReviewRecord({
       adapter: 'codex',
       slot: 'codex',
-      requestedModel: 'gpt-5.6-sol',
-      resolvedModel: 'gpt-5.6-sol',
+      requestedModel: 'gpt-6.2-sol',
+      resolvedModel: 'gpt-6.2-sol',
       sessionId: 'codex-session',
       durationMs: 1,
       status: 'valid',
@@ -2302,7 +2302,7 @@ switch (mode) {
   case 'ensemble-boundary': {
     const providerRecord = (slot) => {
       const qwen = slot === 'qwen';
-      const model = qwen ? 'qwen4-max' : 'gpt-5.6-sol';
+      const model = qwen ? 'qwen4-max' : 'gpt-6.2-sol';
       return makeReviewRecord({
         adapter: qwen ? 'qwen-api' : 'codex',
         slot,
@@ -2352,7 +2352,7 @@ switch (mode) {
     const adapters = {
       codex: async () => {
         codexCalls += 1;
-        return record('codex', 'codex', 'gpt-5.6-sol', 'gpt-5.6-sol');
+        return record('codex', 'codex', 'gpt-6.2-sol', 'gpt-6.2-sol');
       },
       qwen: async ({ slot }) => record(slot, 'qwen-api', 'qwen4-max', 'qwen4-max'),
       sonnet: async (request) => {
@@ -3837,8 +3837,8 @@ switch (mode) {
         : 'domains = { "api.github.com" = "allow", "github.com" = "allow" }';
     const projectConfig = [
       fixture === 'commented-model'
-        ? '# model = "gpt-5.6-sol"'
-        : 'model = "gpt-5.6-sol"',
+        ? '# model = "gpt-6.2-sol"'
+        : 'model = "gpt-6.2-sol"',
       'model_reasoning_effort = "high"',
       'approval_policy = "on-request"',
       'sandbox_mode = "workspace-write"',
@@ -4084,7 +4084,7 @@ switch (mode) {
         if (fixture === 'provider-timeout') throw new Error('provider timeout');
         return {
           marker: 'FERRY_CODEX_RUNTIME_OK',
-          model: 'gpt-5.6-sol',
+          model: 'gpt-6.2-sol',
           qmd: 'ok',
           serena: 'ok',
           context7: fixture === 'missing-tool-server' ? 'missing' : 'ok',
@@ -4146,7 +4146,7 @@ switch (mode) {
         if (fixture === 'codex-fails' || fixture === 'all-fail-canary') {
           throw new Error('FERRY_SECRET_CANARY');
         }
-        return valid('codex', 'codex', 'gpt-5.6-sol');
+        return valid('codex', 'codex', 'gpt-6.2-sol');
       },
       qwen: async () => {
         qwenCalls += 1;
@@ -4181,7 +4181,7 @@ switch (mode) {
         { host: 'qwen', content: JSON.stringify({
           modelProviders: { openai: [{ envKey: 'BAILIAN_TOKEN_PLAN_API_KEY' }] },
         }) },
-        { host: 'codex', content: 'model = "gpt-5.6-sol"\n' },
+        { host: 'codex', content: 'model = "gpt-6.2-sol"\n' },
         { host: 'vibe', content: 'api_key_env_var = "MISTRAL_API_KEY"\n' },
       ]
       : [{
@@ -4429,9 +4429,9 @@ switch (mode) {
         },
       },
       roles: {
-        coordinator: { model: 'gpt-5.6-sol', sandbox: 'workspace-write', selected: true },
-        reviewer: { model: 'gpt-5.6-terra', sandbox: 'read-only', selected: true },
-        explorer: { model: 'gpt-5.6-terra', sandbox: 'read-only', selected: true },
+        coordinator: { model: 'gpt-6.2-sol', sandbox: 'workspace-write', selected: true },
+        reviewer: { model: 'gpt-6.1-terra', sandbox: 'read-only', selected: true },
+        explorer: { model: 'gpt-6.1-terra', sandbox: 'read-only', selected: true },
         locator: { model: 'gpt-5.6-luna', sandbox: 'read-only', selected: true },
       },
     };
@@ -4447,7 +4447,7 @@ switch (mode) {
     if (fixture === 'stop-event-inside-owner') {
       evidence.hooks.stop_main.event_cwd = evidence.primary.path;
     }
-    if (fixture === 'wrong-role') evidence.roles.locator.model = 'gpt-5.6-terra';
+    if (fixture === 'wrong-role') evidence.roles.locator.model = 'gpt-6.1-terra';
     const report = await runWorktreeReadiness({
       root: process.cwd(),
       probe: async () => evidence,

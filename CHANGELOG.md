@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- The project's Codex reviews and helper roles now use `gpt-6.2-sol` and `gpt-6.1-terra`. Codex no longer accepts `gpt-5.6-sol` or `gpt-5.6-terra` with a ChatGPT account, so every Codex review failed before it started.
+
 ## [3.11.2] - 2027-01-01
 
 ### Security

@@ -30,7 +30,7 @@ const PROVIDERS = [
   {
     slot: 'codex',
     adapter: 'codex',
-    requestedModel: 'gpt-5.6-sol',
+    requestedModel: 'gpt-6.2-sol',
     call: 'codex',
   },
   {

@@ -286,7 +286,7 @@ def test_adr_028_records_the_plain_english_host_contract() -> None:
 def test_codex_template_pins_runtime_and_live_servers() -> None:
     text = (REPO / "config/agent-compat/codex-config.toml").read_text()
     config = tomllib.loads(text)
-    assert config["model"] == "gpt-5.6-sol"
+    assert config["model"] == "gpt-6.2-sol"
     assert config["model_reasoning_effort"] == "high"
     assert config["approval_policy"] == "on-request"
     assert config["sandbox_mode"] == "workspace-write"
@@ -328,7 +328,7 @@ def test_installer_renders_project_pins_with_conflicting_global_defaults(
     )
     assert installed.returncode == 0, installed.stderr
     rendered = (root / ".codex/config.toml").read_text()
-    assert 'model = "gpt-5.6-sol"' in rendered
+    assert 'model = "gpt-6.2-sol"' in rendered
     assert 'approval_policy = "on-request"' in rendered
     assert 'model_reasoning_effort = "high"' in rendered
     assert 'sandbox_mode = "workspace-write"' in rendered
@@ -2890,7 +2890,7 @@ def test_reviewer_readiness_names_codex_and_qwen_without_claude() -> None:
     report = json.loads(result.stdout)
     records = {record["id"]: record for record in report["records"]}
     assert set(records) == {"codex-reviewer", "qwen-reviewer"}
-    assert records["codex-reviewer"]["details"] == {"model": "gpt-5.6-sol"}
+    assert records["codex-reviewer"]["details"] == {"model": "gpt-6.2-sol"}
     assert records["qwen-reviewer"]["details"] == {"model": "qwen4-max"}
     assert report["calls"] == {"codex": 1, "qwen": 1}
     assert "sonnet" not in result.stdout.lower()
@@ -2975,17 +2975,17 @@ def test_live_worktree_probe_checks_both_stop_events() -> None:
     assert primary["tree_hash_before"] == primary["tree_hash_after"]
     assert worktree["tree_hash_before"] == worktree["tree_hash_after"]
     assert records["role-coordinator"]["details"] == {
-        "model": "gpt-5.6-sol",
+        "model": "gpt-6.2-sol",
         "sandbox": "workspace-write",
         "selected": True,
     }
     assert records["role-reviewer"]["details"] == {
-        "model": "gpt-5.6-terra",
+        "model": "gpt-6.1-terra",
         "sandbox": "read-only",
         "selected": True,
     }
     assert records["role-explorer"]["details"] == {
-        "model": "gpt-5.6-terra",
+        "model": "gpt-6.1-terra",
         "sandbox": "read-only",
         "selected": True,
     }
@@ -3623,8 +3623,8 @@ def test_codex_review_records_the_model_from_the_session_file() -> None:
     assert report["status"] == "valid"
     assert report["adapter"] == "codex"
     assert report["slot"] == "codex"
-    assert report["requested_model"] == "gpt-5.6-sol"
-    assert report["resolved_model"] == "gpt-5.6-sol"
+    assert report["requested_model"] == "gpt-6.2-sol"
+    assert report["resolved_model"] == "gpt-6.2-sol"
     assert report["session_id"] == "019e1111-2222-3333-4444-555555555555"
     assert report["findings"] == 0
     assert report["timeout_ms"] == 600000
@@ -3637,7 +3637,7 @@ def test_codex_review_runs_a_read_only_exec_that_keeps_its_session() -> None:
     args = report["args"]
     assert report["command"] == "/fixture/codex"
     assert args[:2] == ["exec", "--json"]
-    assert args[args.index("-m") + 1] == "gpt-5.6-sol"
+    assert args[args.index("-m") + 1] == "gpt-6.2-sol"
     assert args[args.index("-c") + 1] == 'model_reasoning_effort="high"'
     assert args[args.index("-s") + 1] == "read-only"
     assert "--skip-git-repo-check" in args
@@ -3655,7 +3655,7 @@ def test_codex_review_child_starts_in_the_empty_temporary_directory() -> None:
 
 def test_codex_review_uses_the_last_turn_context_of_the_session() -> None:
     """The fixture session opens with another model, so only the last turn counts."""
-    assert json.loads(_codex_review("valid").stdout)["resolved_model"] == "gpt-5.6-sol"
+    assert json.loads(_codex_review("valid").stdout)["resolved_model"] == "gpt-6.2-sol"
 
 
 @pytest.mark.parametrize(
@@ -5502,7 +5502,7 @@ def test_chunk_review_uses_full_route_provider_ensemble() -> None:
         "all four authority tests" in normalized
     )
     assert "automatic sonnet" not in normalized
-    assert "Codex on `gpt-5.6-sol` and Qwen on `qwen4-max`" in text
+    assert "Codex on `gpt-6.2-sol` and Qwen on `qwen4-max`" in text
     assert "--host codex" in text
     assert "zai-glm-5-2" not in text
 
@@ -5534,7 +5534,7 @@ def test_ship_routes_the_two_provider_ensemble_from_the_final_diff() -> None:
     assert "Second Opinion: skipped (unavailable)" not in text
     assert "Co-Authored-By: Claude Sonnet 5 (1M context)" in text
     assert "Co-Authored-By: Claude Opus" not in text
-    assert "Codex on `gpt-5.6-sol` and Qwen on `qwen4-max`" in text
+    assert "Codex on `gpt-6.2-sol` and Qwen on `qwen4-max`" in text
     assert "--host codex" in text
     assert "zai-glm-5-2" not in text
 
