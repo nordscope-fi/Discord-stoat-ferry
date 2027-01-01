@@ -865,7 +865,11 @@ def backend_creation_default(version: str) -> int | None:
     """Return the pinned creation contract, never an observed server value."""
     # DEFAULT_PERMISSION_SERVER at 5fb97ec4 (0.15.7) and 483c1779 (0.16.2),
     # each independently confirmed by captured empty-server creation.
-    return {"0.15.7": 77014766592, "0.16.2": 2276038022144}.get(version)
+    # 0.16.3 to 0.17.0 (a32102e4) are confirmed from source only: the file that
+    # defines the value is byte-identical to 0.16.2 at each release tag (#1837).
+    if version in {"0.16.2", "0.16.3", "0.16.4", "0.16.5", "0.16.6", "0.17.0"}:
+        return 2276038022144
+    return 77014766592 if version == "0.15.7" else None
 
 
 def validate_calculation_inputs(

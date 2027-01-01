@@ -912,7 +912,22 @@ def test_creation_default_0162_is_finite_and_source_pinned() -> None:
     # observed on an empty owner-approved 0.16.2 server before implementation.
     assert p.backend_creation_default("0.16.2") == 2276038022144
     assert p.backend_creation_default("0.15.7") == 77014766592
-    for version in ("0.16.1", "0.16.3", "0.16.2-custom", " 0.16.2", "unknown"):
+    for version in ("0.16.1", "0.16.2-custom", " 0.16.2", "unknown"):
+        assert p.backend_creation_default(version) is None
+
+
+@pytest.mark.parametrize("version", ["0.16.3", "0.16.4", "0.16.5", "0.16.6", "0.17.0"])
+def test_creation_default_through_0170_is_source_pinned(version: str) -> None:
+    p = compiler_functions()
+    # stoatchat/stoatchat a32102e4 (0.17.0), DEFAULT_PERMISSION_SERVER. The file that
+    # defines it is byte-identical at every release tag from 0.16.2 to 0.17.0 (#1837).
+    bits = (10, 12, 20, 21, 22, 25, 26, 27, 29, 30, 31, 32, 36, 41)
+    assert p.backend_creation_default(version) == sum(1 << bit for bit in bits)
+
+
+def test_creation_default_refuses_versions_after_0170() -> None:
+    p = compiler_functions()
+    for version in ("0.16.7", "0.17.1", "0.18.0", "0.17.0-custom", " 0.17.0"):
         assert p.backend_creation_default(version) is None
 
 
