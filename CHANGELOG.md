@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The maintainer setup for the external reviewers works again. It looked for its keys in the `Personal` vault, but they live in `PortalPilot`. Each Mac now also gets its own read-only access to the reviewer keys and to the Context7 key. Before, every Mac shared one identity, so setup on one Mac could cut off another. Setup replaces a Mac's old shared record and leaves the shared identity in Proton Pass alone. The Ferry app itself is unchanged.
+
 ## [3.11.3] - 2027-01-01
 
 ### Fixed

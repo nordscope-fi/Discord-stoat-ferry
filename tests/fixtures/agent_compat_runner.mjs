@@ -700,31 +700,31 @@ elif [ "$1 $2" = "agent list" ]; then
   printf '['
   separator=''
   if [ -f "$reviewer_state" ]; then
-    printf '{"id":"reviewer-id","name":"discord-ferry-reviewers","expire_time":1999999999}'
+    printf '{"id":"reviewer-id","name":"%s","expire_time":1999999999}' "$(cat "$reviewer_state")"
     separator=','
   fi
   if [ -f "$context7_state" ]; then
-    printf '%s{"pat_id":"context7-id","name":"discord-ferry-context7","expire_time":1999999999}' "$separator"
+    printf '%s{"pat_id":"context7-id","name":"%s","expire_time":1999999999}' "$separator" "$(cat "$context7_state")"
   fi
   printf ']\\n'
 elif [ "$1 $2" = "agent create" ]; then
   mkdir -p "$HOME/.config"
-  if [ "$3" = "discord-ferry-reviewers" ]; then
-    : > "$reviewer_state"
+  if [ "\${3#discord-ferry-reviewers-}" != "$3" ]; then
+    printf '%s' "$3" > "$reviewer_state"
     printf '{"instruction":"fixture","token":"pst_12345678901234567890123456789012"}\\n'
   else
-    : > "$context7_state"
+    printf '%s' "$3" > "$context7_state"
     printf '{"token":"PROTON_PASS_PERSONAL_ACCESS_TOKEN=pst_abcdefghijklmnopqrstuvwxyz12345678901234","instruction":"fixture"}\\n'
   fi
 elif [ "$1 $2" = "agent renew" ]; then
   printf '{"token":"pst_renewed12345678901234567890123456789012"}\\n'
 elif [ "$1 $2 $3" = "agent access grant" ]; then
-  if [ "$4" = "discord-ferry-reviewers" ]; then
+  if [ "\${4#discord-ferry-reviewers-}" != "$4" ]; then
     if [ "$8" = "Mistral Vibe API Key" ]; then : > "$reviewer_vibe"; fi
     if [ "$8" = "QwenCloud API Key" ]; then : > "$reviewer_qwen"; fi
   fi
 elif [ "$1 $2 $3" = "personal-access-token access list-access" ]; then
-  if [ "$5" = "discord-ferry-reviewers" ]; then
+  if [ "\${5#discord-ferry-reviewers-}" != "$5" ]; then
     printf '['
     separator=''
     if [ -f "$reviewer_vibe" ]; then
@@ -1221,12 +1221,11 @@ switch (mode) {
     const path = join(directory, 'reviewer-agent.json');
     mkdirSync(directory, { recursive: true });
     const base = {
-      version: 1,
+      version: 2,
       agent_id: 'reviewer-id',
-      agent_name: 'discord-ferry-reviewers',
+      agent_name: 'discord-ferry-reviewers-test-mac',
       state: argument === 'provisioning' ? 'provisioning' : 'ready',
       grant_sha256: credential.reviewerGrantDigest(),
-      legacy_share_id: null,
       items: {
         vibe: { share_id: 'vibe-share', item_id: 'vibe-item' },
         qwen: { share_id: 'qwen-share', item_id: 'qwen-item' },
@@ -1237,7 +1236,8 @@ switch (mode) {
     }
     if (argument === 'malformed') writeFileSync(path, '{', { mode: 0o600 });
     else {
-      if (argument === 'wrong-version') base.version = 2;
+      if (argument === 'wrong-version') base.version = 1;
+      if (argument === 'shared-name') base.agent_name = 'discord-ferry-reviewers';
       if (argument === 'wrong-digest') base.grant_sha256 = '0'.repeat(64);
       if (argument === 'extra-key') base.extra = true;
       writeFileSync(path, `${JSON.stringify(base)}\n`, { mode: 0o600 });
@@ -1267,12 +1267,11 @@ switch (mode) {
     writeFileSync(join(tokenDirectory, 'context7-agent.pat'), context7Token, { mode: 0o600 });
     writeFileSync(join(tokenDirectory, 'reviewer-agent.pat'), reviewerToken, { mode: 0o600 });
     writeFileSync(join(tokenDirectory, 'reviewer-agent.json'), `${JSON.stringify({
-      version: 1,
+      version: 2,
       agent_id: 'reviewer-id',
-      agent_name: 'discord-ferry-reviewers',
+      agent_name: 'discord-ferry-reviewers-test-mac',
       state: 'ready',
       grant_sha256: credential.reviewerGrantDigest(),
-      legacy_share_id: null,
       items: {
         vibe: { share_id: 'vibe-share-id', item_id: 'vibe-item-id' },
         qwen: { share_id: 'qwen-share-id', item_id: 'qwen-item-id' },
@@ -1351,12 +1350,11 @@ switch (mode) {
     }
     const credential = await import('../../scripts/agent-compat/proton-credential.mjs');
     writeFileSync(join(tokenDirectory, 'reviewer-agent.json'), `${JSON.stringify({
-      version: 1,
+      version: 2,
       agent_id: 'reviewer-id',
-      agent_name: 'discord-ferry-reviewers',
+      agent_name: 'discord-ferry-reviewers-test-mac',
       state: 'ready',
       grant_sha256: credential.reviewerGrantDigest(),
-      legacy_share_id: null,
       items: {
         vibe: { share_id: 'vibe-share-id', item_id: 'vibe-item-id' },
         qwen: { share_id: 'qwen-share-id', item_id: 'qwen-item-id' },
@@ -1395,12 +1393,11 @@ switch (mode) {
     });
     const credential = await import('../../scripts/agent-compat/proton-credential.mjs');
     writeFileSync(join(tokenDirectory, 'reviewer-agent.json'), `${JSON.stringify({
-      version: 1,
+      version: 2,
       agent_id: 'reviewer-id',
-      agent_name: 'discord-ferry-reviewers',
+      agent_name: 'discord-ferry-reviewers-test-mac',
       state: 'ready',
       grant_sha256: credential.reviewerGrantDigest(),
-      legacy_share_id: null,
       items: {
         vibe: { share_id: 'vibe-share-id', item_id: 'vibe-item-id' },
         qwen: { share_id: 'qwen-share-id', item_id: 'qwen-item-id' },
@@ -3364,11 +3361,10 @@ switch (mode) {
     const fixture = argument;
     const home = option('--home');
     const supported = new Set([
-      'fresh-repeat', 'expired', 'legacy', 'one-grant', 'staged-recovery',
+      'fresh-repeat', 'expired', 'one-grant', 'staged-recovery', 'shared-record',
       'duplicate-grant', 'unknown-grant', 'field-failure', 'unsafe-staging',
-      'ambiguous-staged', 'orphan-token', 'post-revoke-recovery',
-      'legacy-revoke-failure', 'legacy-revoke-persistence', 'legacy-wrong-share',
-      'wrong-vault-item',
+      'ambiguous-staged', 'orphan-token', 'wrong-vault-item', 'unrecorded-agent',
+      'expired-unknown-grant',
     ]);
     if (!supported.has(fixture) || !home) throw new Error('invalid reviewer-agent fixture');
     const credential = await import('../../scripts/agent-compat/proton-credential.mjs');
@@ -3377,6 +3373,7 @@ switch (mode) {
     const statePath = join(directory, 'reviewer-agent.json');
     const stagingPath = join(directory, 'reviewer-agent.create.json');
     mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'machine-name'), 'test-mac\n', { mode: 0o600 });
     const itemGrant = (provider) => ({
       type: 'item',
       item_title: provider === 'vibe' ? 'Mistral Vibe API Key' : 'QwenCloud API Key',
@@ -3384,13 +3381,12 @@ switch (mode) {
       share_id: `${provider}-share`,
       item_id: `${provider}-item`,
     });
-    const ready = (state = 'ready', legacyShareId = null) => ({
-      version: 1,
+    const ready = (state = 'ready') => ({
+      version: 2,
       agent_id: 'reviewer-id-1',
-      agent_name: 'discord-ferry-reviewers',
+      agent_name: 'discord-ferry-reviewers-test-mac',
       state,
       grant_sha256: credential.reviewerGrantDigest(),
-      legacy_share_id: legacyShareId,
       items: {
         vibe: { share_id: 'vibe-share', item_id: 'vibe-item' },
         qwen: { share_id: 'qwen-share', item_id: 'qwen-item' },
@@ -3398,15 +3394,14 @@ switch (mode) {
     });
     let agents = [];
     let grants = [];
-    if (['expired', 'legacy', 'one-grant', 'duplicate-grant', 'unknown-grant',
-      'field-failure', 'post-revoke-recovery', 'legacy-revoke-failure',
-      'legacy-revoke-persistence', 'legacy-wrong-share', 'wrong-vault-item'].includes(fixture)) {
-      agents = [{ id: 'reviewer-id-1', name: 'discord-ferry-reviewers',
-        expire_time: fixture === 'expired' ? 1 : 1999999999 }];
+    if (['expired', 'one-grant', 'duplicate-grant', 'unknown-grant',
+      'field-failure', 'wrong-vault-item', 'unrecorded-agent', 'expired-unknown-grant'].includes(fixture)) {
+      agents = [{ id: 'reviewer-id-1', name: 'discord-ferry-reviewers-test-mac',
+        expire_time: fixture.startsWith('expired') ? 1 : 1999999999 }];
       writeFileSync(tokenPath, `pst_${'r'.repeat(40)}\n`, { mode: 0o600 });
     }
     if (['expired', 'one-grant', 'duplicate-grant', 'unknown-grant',
-      'field-failure', 'wrong-vault-item'].includes(fixture)) {
+      'field-failure', 'wrong-vault-item', 'expired-unknown-grant'].includes(fixture)) {
       writeFileSync(statePath, `${JSON.stringify(ready())}\n`, { mode: 0o600 });
     }
     if (['expired', 'field-failure'].includes(fixture)) grants = [itemGrant('vibe'), itemGrant('qwen')];
@@ -3417,7 +3412,7 @@ switch (mode) {
       writeFileSync(statePath, `${JSON.stringify(state)}\n`, { mode: 0o600 });
     }
     if (fixture === 'duplicate-grant') grants = [itemGrant('vibe'), itemGrant('vibe')];
-    if (fixture === 'unknown-grant') grants = [itemGrant('vibe'), itemGrant('qwen'), {
+    if (['unknown-grant', 'expired-unknown-grant'].includes(fixture)) grants = [itemGrant('vibe'), itemGrant('qwen'), {
       type: 'vault', role: 'Viewer', share_id: 'unknown-share', vault_name: 'Other',
     }];
     if (fixture === 'wrong-vault-item') {
@@ -3430,39 +3425,29 @@ switch (mode) {
       };
       writeFileSync(statePath, `${JSON.stringify(state)}\n`, { mode: 0o600 });
     }
-    if (fixture === 'legacy') grants = [{
-      type: 'vault', role: 'Viewer', share_id: 'legacy-share', vault_name: 'PortalPilot',
-    }];
-    if (['post-revoke-recovery', 'legacy-revoke-failure',
-      'legacy-revoke-persistence', 'legacy-wrong-share'].includes(fixture)) {
-      writeFileSync(statePath, `${JSON.stringify(ready('provisioning', 'legacy-share'))}\n`, {
-        mode: 0o600,
-      });
-      grants = [itemGrant('vibe'), itemGrant('qwen')];
-    }
-    if (['legacy-revoke-failure', 'legacy-revoke-persistence'].includes(fixture)) {
-      grants.push({
-        type: 'vault', role: 'Viewer', share_id: 'legacy-share', vault_name: 'PortalPilot',
-      });
-    }
-    if (fixture === 'legacy-wrong-share') {
-      grants.push({
-        type: 'vault', role: 'Viewer', share_id: 'different-share', vault_name: 'PortalPilot',
-      });
-    }
     if (['staged-recovery', 'unsafe-staging', 'ambiguous-staged'].includes(fixture)) {
-      agents = [{ id: 'reviewer-id-1', name: 'discord-ferry-reviewers', expire_time: 1999999999 }];
+      agents = [{ id: 'reviewer-id-1', name: 'discord-ferry-reviewers-test-mac', expire_time: 1999999999 }];
       writeFileSync(stagingPath, fixture === 'unsafe-staging'
         ? '{'
         : JSON.stringify({ instruction: 'fixture', token: `pst_${'s'.repeat(40)}` }),
       { mode: fixture === 'unsafe-staging' ? 0o644 : 0o600 });
       if (fixture === 'ambiguous-staged') {
-        agents.push({ id: 'reviewer-id-2', name: 'discord-ferry-reviewers',
+        agents.push({ id: 'reviewer-id-2', name: 'discord-ferry-reviewers-test-mac',
           expire_time: 1999999999 });
       }
     }
     if (fixture === 'orphan-token') {
       writeFileSync(tokenPath, `pst_${'o'.repeat(40)}\n`, { mode: 0o600 });
+    }
+    const sharedAgent = { id: 'shared-id', name: 'discord-ferry-reviewers', expire_time: 1 };
+    if (fixture === 'shared-record') {
+      // What an earlier setup left: a record and token for the one identity every Mac shared.
+      agents = [sharedAgent];
+      writeFileSync(tokenPath, `pst_${'o'.repeat(40)}\n`, { mode: 0o600 });
+      writeFileSync(statePath, `${JSON.stringify({
+        ...ready(), version: 1, agent_id: 'shared-id', agent_name: 'discord-ferry-reviewers',
+        grant_sha256: 'f'.repeat(64), legacy_share_id: null,
+      })}\n`, { mode: 0o600 });
     }
     const calls = [];
     let fieldReads = 0;
@@ -3475,10 +3460,13 @@ switch (mode) {
       if (args[0] === 'vault') return JSON.stringify({ vaults: [
         { name: 'Personal' }, { name: 'PortalPilot' },
       ] });
-      if (args[0] === 'item') return JSON.stringify({ items: [
-        { title: 'Mistral Vibe API Key', id: 'vibe-item' },
-        { title: 'QwenCloud API Key', id: 'qwen-item' },
-      ] });
+      // The Personal vault no longer holds either key, so asking there finds nothing.
+      if (args[0] === 'item') return JSON.stringify({
+        items: args[args.indexOf('--vault-name') + 1] !== 'PortalPilot' ? [] : [
+          { title: 'Mistral Vibe API Key', id: 'vibe-item' },
+          { title: 'QwenCloud API Key', id: 'qwen-item' },
+        ],
+      });
       if (args[0] === 'agent' && args[1] === 'list') return JSON.stringify({ agents });
       if (args[0] === 'personal-access-token') return JSON.stringify({ accesses: grants });
       if (args[0] === 'agent' && args[1] === 'access' && args[2] === 'grant') {
@@ -3486,24 +3474,15 @@ switch (mode) {
         grants.push(itemGrant(title.startsWith('Mistral') ? 'vibe' : 'qwen'));
         return '';
       }
-      if (args[0] === 'agent' && args[1] === 'access' && args[2] === 'revoke') {
-        if (fixture === 'legacy-revoke-failure') throw new Error('revoke failed');
-        const share = args[args.indexOf('--share-id') + 1];
-        if (fixture !== 'legacy-revoke-persistence') {
-          grants = grants.filter((grant) => grant.share_id !== share);
-        }
-        return '';
-      }
       if (args[0] === 'agent' && args[1] === 'renew') {
-        agents[0].expire_time = 1999999999;
+        agents.find((agent) => agent.name === args.at(-1)).expire_time = 1999999999;
         return JSON.stringify({ token: `pst_${'n'.repeat(40)}` });
       }
       throw new Error(`unexpected reviewer fixture call: ${args.join(' ')}`);
     };
     const createRunner = (_passCli, args, path) => {
       calls.push(args);
-      agents = [{ id: 'reviewer-id-1', name: 'discord-ferry-reviewers',
-        expire_time: 1999999999 }];
+      agents = [...agents, { id: 'reviewer-id-1', name: args[2], expire_time: 1999999999 }];
       writeFileSync(path, JSON.stringify({ instruction: 'fixture', token: `pst_${'c'.repeat(40)}` }),
         { mode: 0o600, flag: 'wx' });
     };
@@ -3532,7 +3511,7 @@ switch (mode) {
     let error = null;
     try {
       first = await invoke();
-      if (['fresh-repeat', 'expired'].includes(fixture)) second = await invoke();
+      if (['fresh-repeat', 'expired', 'shared-record'].includes(fixture)) second = await invoke();
     } catch (caught) {
       error = caught.message;
     }
@@ -3553,6 +3532,7 @@ switch (mode) {
       staging_exists: existsSync(stagingPath),
       ownership: existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : null,
       grants,
+      agents,
     });
     break;
   }
@@ -3575,6 +3555,11 @@ switch (mode) {
       'unsafe-token',
       'unsafe-ownership',
       'invalid-ownership',
+      'shared-record',
+      'shared-record-v1',
+      'own-record-gone',
+      'expired-extra-grant',
+      'expired-changed-grant',
     ]);
     if (!supported.has(fixture) || !home) {
       throw new Error('invalid context7-agent fixture');
@@ -3582,15 +3567,41 @@ switch (mode) {
     const { provisionContext7Agent } = await import(
       '../../scripts/agent-compat/codex-bootstrap.mjs'
     );
+    const directory = join(home, '.config', 'discord-ferry');
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'machine-name'), 'test-mac\n', { mode: 0o600 });
     const calls = [];
     let agents = fixture === 'unmanaged'
-      ? [{ pat_id: 'unmanaged-id', name: 'discord-ferry-context7', expire_time: 1999999999 }]
+      ? [{ pat_id: 'unmanaged-id', name: 'discord-ferry-context7-test-mac', expire_time: 1999999999 }]
       : fixture === 'duplicate-agent'
         ? [
-            { pat_id: 'duplicate-1', name: 'discord-ferry-context7' },
-            { pat_id: 'duplicate-2', name: 'discord-ferry-context7' },
+            { pat_id: 'duplicate-1', name: 'discord-ferry-context7-test-mac' },
+            { pat_id: 'duplicate-2', name: 'discord-ferry-context7-test-mac' },
           ]
         : [];
+    if (fixture.startsWith('shared-record') || fixture === 'own-record-gone') {
+      const shared = fixture !== 'own-record-gone';
+      const record = {
+        version: shared ? 2 : 3,
+        agent_id: 'old-context7-id',
+        agent_name: shared ? 'discord-ferry-context7' : 'discord-ferry-context7-test-mac',
+        state: 'ready',
+        share_id: 'old-share',
+        item_id: 'old-item',
+        grant_sha256: createHash('sha256').update(JSON.stringify({
+          vault: shared ? 'Personal' : 'PortalPilot', item: 'Context7 API Key', role: 'viewer',
+        })).digest('hex'),
+      };
+      if (fixture === 'shared-record-v1') {
+        record.version = 1;
+        delete record.share_id;
+        delete record.item_id;
+      }
+      writeFileSync(join(directory, 'context7-agent.pat'), `pst_${'o'.repeat(40)}\n`, { mode: 0o600 });
+      writeFileSync(join(directory, 'context7-agent.json'), `${JSON.stringify(record)}\n`, { mode: 0o600 });
+      if (shared) agents = [{ pat_id: 'old-context7-id', name: 'discord-ferry-context7',
+        expire_time: 1999999999 }];
+    }
     let fieldReads = 0;
     let accessGrants = [];
     let generation = 0;
@@ -3599,7 +3610,7 @@ switch (mode) {
     const run = (_passCli, args) => {
       calls.push(args);
       if (args.join(' ') === 'agent access grant --help') return '--item-title --role';
-      if (args[0] === 'vault') return JSON.stringify({ vaults: [{ name: 'Personal' }] });
+      if (args[0] === 'vault') return JSON.stringify({ vaults: [{ name: 'PortalPilot' }] });
       if (args[0] === 'item') return JSON.stringify({ items: fixture === 'duplicate-item'
         ? [{ title: 'Context7 API Key' }, { title: 'Context7 API Key' }]
         : [{ title: 'Context7 API Key' }] });
@@ -3613,11 +3624,7 @@ switch (mode) {
       if (args[0] === 'agent' && args[1] === 'create') {
         generation += 1;
         const id = `context7-agent-id-${generation}`;
-        agents = [{
-          pat_id: id,
-          name: 'discord-ferry-context7',
-          expire_time: 1999999999,
-        }];
+        agents = [...agents, { pat_id: id, name: args[2], expire_time: 1999999999 }];
         failPostCreateList = fixture === 'post-create-list-failure' && generation === 1;
         return JSON.stringify({
           token: `PROTON_PASS_PERSONAL_ACCESS_TOKEN=pst_${'n'.repeat(40)}`,
@@ -3645,7 +3652,7 @@ switch (mode) {
         return JSON.stringify({ token: `pst_${'w'.repeat(40)}` });
       }
       if (args[0] === 'agent' && args[1] === 'delete') {
-        agents = [];
+        agents = agents.filter((agent) => agent.name !== args[2]);
         accessGrants = [];
         return '';
       }
@@ -3674,7 +3681,11 @@ switch (mode) {
     }
     const tokenPath = join(home, '.config', 'discord-ferry', 'context7-agent.pat');
     const ownershipPath = join(home, '.config', 'discord-ferry', 'context7-agent.json');
-    if (fixture === 'expired' && first) agents[0].expire_time = 1;
+    if (fixture.startsWith('expired') && first) agents[0].expire_time = 1;
+    if (fixture === 'expired-changed-grant') accessGrants[0].item_id = 'moved-item-id';
+    if (fixture === 'expired-extra-grant') accessGrants.push({
+      type: 'vault', role: 'Viewer', share_id: 'unknown-share', vault_name: 'Other',
+    });
     if (fixture === 'unsafe-token' && first) chmodSync(tokenPath, 0o644);
     if (fixture === 'unsafe-ownership' && first) chmodSync(ownershipPath, 0o644);
     if (fixture === 'invalid-ownership' && first) {
@@ -3682,7 +3693,8 @@ switch (mode) {
       writeFileSync(ownershipPath, JSON.stringify({ ...document, extra: true }), { mode: 0o600 });
     }
     if (['create-repeat', 'expired', 'interrupted', 'post-create-list-failure', 'unsafe-token',
-      'unsafe-ownership', 'invalid-ownership'].includes(fixture)) {
+      'unsafe-ownership', 'invalid-ownership', 'shared-record',
+      'expired-extra-grant', 'expired-changed-grant'].includes(fixture)) {
       try {
         second = await provision();
       } catch (caught) {
@@ -3703,9 +3715,90 @@ switch (mode) {
       renew_count: calls.filter(args => args[0] === 'agent' && args[1] === 'renew').length,
       delete_calls: calls.filter(args => args[0] === 'agent' && args[1] === 'delete'),
       field_reads: fieldReads,
+      agents,
       token_mode: existsSync(tokenPath) ? lstatSync(tokenPath).mode & 0o777 : null,
       ownership_mode: ownershipExists ? lstatSync(ownershipPath).mode & 0o777 : null,
       ownership: ownershipExists ? JSON.parse(readFileSync(ownershipPath, 'utf8')) : null,
+    });
+    break;
+  }
+  case 'two-macs': {
+    // Two Macs with the same host name and one Proton account, which also holds the old shared
+    // identities. Each Mac runs setup twice, in turn.
+    const root = process.argv[process.argv.indexOf('--home') + 1];
+    const { provisionContext7Agent, provisionReviewerAgent } = await import(
+      '../../scripts/agent-compat/codex-bootstrap.mjs'
+    );
+    const { readReviewerOwnership } = await import('../../scripts/agent-compat/proton-credential.mjs');
+    const { readContext7Access } = await import('../../scripts/agent-compat/context7-mcp.mjs');
+    const titles = ['Mistral Vibe API Key', 'QwenCloud API Key', 'Context7 API Key'];
+    const agents = ['discord-ferry-reviewers', 'discord-ferry-context7'].map((name) => ({
+      id: `shared-${name}`, name, expire_time: 1999999999, grants: [], token: `pst_${'0'.repeat(40)}`,
+    }));
+    const mutations = [];
+    let serial = 0;
+    const newToken = () => {
+      serial += 1;
+      return `pst_${String(serial).padStart(40, '0')}`;
+    };
+    const named = (name) => agents.find((agent) => agent.name === name);
+    const create = (name) => {
+      const token = newToken();
+      agents.push({ id: `agent-${serial}`, name, expire_time: 1999999999, grants: [], token });
+      return JSON.stringify({ instruction: 'fixture', token });
+    };
+    const run = (_passCli, args) => {
+      if (args.includes('--help')) return 'NAME --expiration --item-title --role';
+      if (args[0] === 'vault') return JSON.stringify([{ name: 'Personal' }, { name: 'PortalPilot' }]);
+      if (args[0] === 'item') return JSON.stringify(titles.map((title) => ({ title, id: `id ${title}` })));
+      if (args[1] === 'list') {
+        return JSON.stringify(agents.map(({ id, name, expire_time }) => ({ id, name, expire_time })));
+      }
+      if (args[0] === 'personal-access-token') {
+        return JSON.stringify(named(args[args.indexOf('--personal-access-token-name') + 1]).grants);
+      }
+      mutations.push(args.join(' '));
+      if (args[1] === 'create') return create(args[2]);
+      if (args[1] === 'renew') {
+        named(args.at(-1)).token = newToken();
+        return JSON.stringify({ token: named(args.at(-1)).token });
+      }
+      if (args[2] === 'grant') {
+        const title = args[args.indexOf('--item-title') + 1];
+        named(args[3]).grants.push({ type: 'item', role: 'Viewer', item_title: title,
+          share_id: `${args[3]} ${title}`, item_id: `id ${title}` });
+        return '';
+      }
+      throw new Error(`unexpected two-macs call: ${args.join(' ')}`);
+    };
+    const createRunner = (_passCli, args, path) => {
+      mutations.push(args.join(' '));
+      writeFileSync(path, create(args[2]), { mode: 0o600, flag: 'wx' });
+    };
+    const homes = ['first', 'second'].map((mac) => join(root, mac));
+    // A read works only with a token that is still current and a grant on that same identity.
+    const fieldReader = async ({ home, tokenFile, shareId, itemId }) => {
+      const token = readFileSync(join(home, '.config', 'discord-ferry', tokenFile), 'utf8').trim();
+      const agent = agents.find((candidate) => candidate.token === token);
+      if (!agent?.grants.some((grant) => grant.share_id === shareId && grant.item_id === itemId)) {
+        throw new Error('field read refused');
+      }
+      return 'fixture';
+    };
+    const reports = [];
+    for (const home of [...homes, ...homes]) {
+      const common = { home, passCli: '/fixture/pass-cli', run, fieldReader, hostname: 'Same Mac.local' };
+      reports.push([
+        (await provisionReviewerAgent({ ...common, createRunner, tokenAuthenticator: async () => {} })).created,
+        (await provisionContext7Agent(common)).created,
+      ]);
+    }
+    writeJson({
+      reports,
+      mutations,
+      names: homes.map((home) => readReviewerOwnership(home).agent_name),
+      context7_ready: homes.map((home) => readContext7Access(home).itemId),
+      agents: agents.map(({ name, grants }) => [name, grants.map((grant) => grant.item_title)]),
     });
     break;
   }
