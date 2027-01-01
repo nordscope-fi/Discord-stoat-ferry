@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [3.11.2] - 2027-01-01
+
+### Security
+
+- The app window now needs NiceGUI 4.2.0 or later, which fixes a high-severity flaw: older versions read messages from the browser with `orjson`, which has unpatched vulnerabilities (GHSA-v8r2-w4jh-4x2g). NiceGUI now uses `meteorjson`, a patched fork from Trail of Bits. The same release fixes a smaller leak in how image, audio and video files are served (GHSA-78p7-qr38-4v6c). The downloadable apps include the fix, so please update (#1847).
+
+### Changed
+
+- Eight other Python packages Ferry uses, or is built and tested with, moved to newer releases (#1847).
+
 ## [3.11.1] - 2027-01-01
 
 ### Fixed

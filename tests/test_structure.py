@@ -4884,8 +4884,8 @@ async def test_run_channels_separates_two_same_named_forums(
     state = MigrationState(stoat_server_id="srv1")
     exports = [_forum_post("222", "300"), _forum_post("333", "301")]
     with aioresponses() as m:
-        for stoat_id in ("stoat-222", "stoat-333", "stoat-idx1", "stoat-idx2"):
-            m.post(f"{STOAT_URL}/servers/srv1/channels", payload={"_id": stoat_id, "name": "x"})
+        for target_id in ("stoat-222", "stoat-333", "stoat-idx1", "stoat-idx2"):
+            m.post(f"{STOAT_URL}/servers/srv1/channels", payload={"_id": target_id, "name": "x"})
         m.patch(f"{STOAT_URL}/servers/srv1", payload={"_id": "srv1"}, repeat=True)
         await run_channels(_make_config(tmp_path, upload_delay=0), state, exports, lambda _e: None)
     assert set(state.category_map) == {PLAIN_FORUM, SECOND_FORUM}
@@ -4919,8 +4919,8 @@ async def test_run_channels_records_the_owner_before_the_first_channel_is_create
             )
     assert state.forum_key_forums == {PLAIN_FORUM: ["300"], SECOND_FORUM: ["301"]}
     with aioresponses() as m:
-        for stoat_id in ("stoat-222", "stoat-333", "stoat-idx1", "stoat-idx2"):
-            m.post(f"{STOAT_URL}/servers/srv1/channels", payload={"_id": stoat_id, "name": "x"})
+        for target_id in ("stoat-222", "stoat-333", "stoat-idx1", "stoat-idx2"):
+            m.post(f"{STOAT_URL}/servers/srv1/channels", payload={"_id": target_id, "name": "x"})
         m.patch(f"{STOAT_URL}/servers/srv1", payload={"_id": "srv1"}, repeat=True)
         await run_channels(
             _make_config(tmp_path, upload_delay=0, resume=True), state, exports, lambda _e: None
