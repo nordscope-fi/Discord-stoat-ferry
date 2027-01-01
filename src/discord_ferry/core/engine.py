@@ -3888,6 +3888,7 @@ async def _recreate_forum_index(
         None,
         state.created_channel_names[discord_id],
         phase="repair",
+        new_channel=True,
     )
 
     # Position 0 of the forum category, mirroring the create path, so the index sits at
@@ -4983,6 +4984,7 @@ async def _run_repair(
                             metadata.channel_metadata.get(discord_id) if metadata else None,
                             label,
                             phase="repair",
+                            new_channel=True,
                         )
                         if matching is not None:
                             count = await _resend_channel(

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [3.11.3] - 2027-01-01
+
+### Fixed
+
+- Repairing a channel that already holds messages can no longer open it for a moment while Ferry rewrites who has access. Ferry wrote the channel's default first and its roles after, so a member who was shut out both before and after the repair could see the channel between two writes, about half a second apart at the normal setting. Ferry now applies every restriction first and opens access second. A repair can take up to twice as many permission changes, and one that stops halfway leaves the channel no more open than its old and new settings allow. New channels are still written in one pass, because they are empty. Run repairs with the server owner's token: an account that is not the owner can lose its own right to manage a channel partway, after which Stoat refuses the rest and the channel stays too closed until the owner repairs it.
+
 ### Changed
 
 - The project's Codex reviews and helper roles now use `gpt-6.2-sol` and `gpt-6.1-terra`. Codex no longer accepts `gpt-5.6-sol` or `gpt-5.6-terra` with a ChatGPT account, so every Codex review failed before it started.

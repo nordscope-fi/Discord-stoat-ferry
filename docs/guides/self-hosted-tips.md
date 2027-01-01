@@ -114,7 +114,7 @@ This is optional. If not set, Ferry will work fine but you will need to re-enter
 Stoat may apply stricter limits to newly created accounts. Use an established account (your own personal account that you have been using for a while) rather than a brand-new account created just for the migration.
 
 !!! tip "Server owner is best"
-    Running Ferry with the server owner's token avoids nearly all permission-related issues. The owner automatically has all permissions on all channels. Remember: Ferry uses your regular user token, not a bot token.
+    Running Ferry with the server owner's token avoids nearly all permission-related issues. The owner automatically has all permissions on all channels. This matters most for `ferry repair`: another account can lose its own right to manage a channel partway, and the channel then stays too closed until the owner repairs it. Remember: Ferry uses your regular user token, not a bot token.
 
 ---
 
