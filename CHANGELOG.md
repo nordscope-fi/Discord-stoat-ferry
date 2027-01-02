@@ -6,8 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [3.11.4] - 2027-01-02
+
 ### Fixed
 
+- One message from a bot, or from a member who boosts the server, no longer stops the whole migration with "Bind the complete role list used by existing creation". Discord manages those roles itself, and Ferry never migrates them. But an export lists every role of each author, so they still ended up in the list of roles to create, and the access check before the first write refused the mismatch. Ferry now leaves them out. The stop came before anything was created, so you can start the migration again. This affected every release since 3.0.0.
 - The maintainer setup for the external reviewers works again. It looked for its keys in the `Personal` vault, but they live in `PortalPilot`. Each Mac now also gets its own read-only access to the reviewer keys and to the Context7 key. Before, every Mac shared one identity, so setup on one Mac could cut off another. Setup replaces a Mac's old shared record and leaves the shared identity in Proton Pass alone. The Ferry app itself is unchanged.
 - The Qwen reviewer works again. It now calls QwenCloud's Frankfurt service, where the project's subscription moved. The Singapore service refused the new key. The settings template for the Qwen Code assistant uses the same address.
 - The maintainer installer for the coding assistants accepts plain-English 2.0.1, the version now in use. It still asked for 1.7.0 and stopped before it could refresh their settings. It now refuses 1.7.0.

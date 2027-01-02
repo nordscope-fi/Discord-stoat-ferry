@@ -1108,7 +1108,11 @@ def _collect_roles_to_order(
     # every non-managed, non-@everyone role). Live wins on name/color/position.
     discord_metadata = load_bound_discord_metadata(config, exports)
     if discord_metadata is not None:
-        merged_roles: dict[str, DCERole] = {r.id: r for r in roles_to_create}
+        # Exported authors carry every role they hold, so a bot's or a booster's message
+        # brings a role that Discord manages. Stoat never receives those.
+        source = discord_metadata.permission_source
+        managed = {role.id for role in source.roles if role.managed} if source else set()
+        merged_roles: dict[str, DCERole] = {r.id: r for r in roles_to_create if r.id not in managed}
         for role_id, live_rm in discord_metadata.role_metadata.items():
             merged_roles[role_id] = _role_from_metadata(role_id, live_rm)
         roles_to_create = list(merged_roles.values())

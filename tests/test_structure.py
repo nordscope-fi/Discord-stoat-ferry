@@ -10159,3 +10159,54 @@ def test_permission_write_order_stays_within_old_and_new_access():
                     opened_by_old_order += bool(wider)
             assert current == new
     assert opened_by_old_order, "The replay must be able to catch an unsafe order"
+
+
+def test_a_role_that_discord_manages_is_not_created(tmp_path):
+    """An export lists every role of an author, also Server Booster and a bot's own role."""
+    from discord_ferry.core.engine import _permission_role_layout
+    from discord_ferry.core.permissions import TargetLayout
+    from discord_ferry.discord import client
+    from discord_ferry.discord.metadata import capture_permission_source
+
+    raw = [
+        {"id": role_id, "name": name, "permissions": "0", "position": position, "managed": managed}
+        for role_id, name, position, managed in (
+            ("111", "@everyone", 0, False),
+            ("112", "Staff", 1, False),
+            ("113", "Server Booster", 2, True),
+        )
+    ]
+    source = capture_permission_source("111", [client._parse_role(role) for role in raw], [])
+    metadata = DiscordMetadata(
+        guild_id="111",
+        fetched_at="2027-01-01T00:00:00+00:00",
+        server_default_permissions=0,
+        role_permissions={"112": PermissionPair(0, 0)},
+        channel_metadata={},
+        role_metadata={"112": RoleMeta(name="Staff", position=1)},
+        permission_source=source,
+    )
+    save_discord_metadata(metadata, tmp_path)
+    author = DCEAuthor(
+        id="9", name="Author", roles=[DCERole("112", "Staff"), DCERole("113", "Server Booster")]
+    )
+    message = DCEMessage(
+        id="1", type="Default", timestamp="2027-01-01T00:00:00+00:00", content="Hi", author=author
+    )
+    exports = [DCEExport(DCEGuild("111", "Source"), DCEChannel("222", 0, "plain"), [message])]
+
+    config = _make_config(tmp_path)
+
+    # The check before the first write compares this list with Discord's own, and stopped here.
+    layout = _permission_role_layout(
+        config,
+        MigrationState(),
+        exports,
+        TargetLayout(service="https://stoat.test"),
+        change_roles=True,
+        role_limit=200,
+        source_fingerprint=source.fingerprint,
+    )
+    assert layout.planned_roles == (("112", None),)
+    roles, _ids, _metadata = structure_module._collect_roles_to_order(config, exports)
+    assert [role.id for role in roles] == ["112"]
