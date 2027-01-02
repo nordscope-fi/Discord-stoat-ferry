@@ -948,7 +948,8 @@ A migration into an existing server by an account that is not the owner needs tw
 - **PIN_MESSAGES** (51) is deliberately unmapped. Stoat has no pin-only bit, and its nearest
   equivalent (`ManageMessages`) also permits deletion
 - **Unmapped Discord bits**: Dropped and recorded as having no Stoat equivalent
-- **Managed/bot roles**: Permissions skipped (role still created for mention remapping)
+- **Managed roles** (bot roles, Server Booster): Not created, also when an exported author holds one.
+  A mention of one becomes `@deleted-role`
 
 ### @everyone Handling
 
